@@ -1,6 +1,6 @@
 # Yuki Studio
 
-A SvelteKit 5 + Python FastAPI rebuild of [LangCore Live2D Studio](https://github.com/Misakago/langcore-live2d-studio) — zero-SDK WebGL2 2.5D Live2D rendering, 10-chain Physics3 simulation, local MediaPipe ARKit 52 face tracking, and an async Python FastAPI backend for real-time bridges and rig exports.
+A high-performance **SvelteKit 5 + Python FastAPI** Live2D Studio — zero-SDK WebGL2 2.5D rendering, 10-chain Physics3 simulation, local MediaPipe ARKit 52 face tracking, interactive 3D Holo & SAR card studios, multi-character stage, and an async Python FastAPI backend for real-time bridges, in-browser rig creation, and layered PSD/Cubism exports.
 
 ## Architecture
 
@@ -29,7 +29,13 @@ uv sync --extra dev
 
 ### 3. Run Both Servers
 
-In two terminals from the project root:
+Run both the Python FastAPI backend (`:8000`) and SvelteKit dev server (`:5173`) with one command:
+
+```bash
+npm run dev:all
+```
+
+Or run them separately in two terminals:
 
 ```bash
 # Terminal 1 — Python FastAPI backend (http://127.0.0.1:8000)
@@ -90,7 +96,7 @@ npm run build
 cd backend && pytest -v
 ```
 
-## License & Attribution
+## License
 
-- **Source Code**: [GNU Affero General Public License v3.0 (AGPL-3.0-only)](./LICENSE). Based on [LangCore Live2D Studio](https://github.com/Misakago/langcore-live2d-studio).
+- **Source Code**: [GNU Affero General Public License v3.0 (AGPL-3.0-only)](./LICENSE).
 - **Character Assets & Third-Party Models**: See [`ASSETS_LICENSE.md`](./ASSETS_LICENSE.md).

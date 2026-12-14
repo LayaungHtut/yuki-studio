@@ -4,7 +4,7 @@ Yuki Studio separates **source code** from **character artwork and third-party r
 
 ## 1. Source Code (`AGPL-3.0-only`)
 
-All source code in `src/` and `backend/` is licensed under the **GNU Affero General Public License v3.0** ([`LICENSE`](./LICENSE)), derived in part from [LangCore Live2D Studio](https://github.com/Misakago/langcore-live2d-studio).
+All source code in `src/` and `backend/` is licensed under the **GNU Affero General Public License v3.0** ([`LICENSE`](./LICENSE)).
 
 ## 2. Default Character Artwork (`CC BY-NC-ND 4.0`)
 
