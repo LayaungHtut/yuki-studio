@@ -144,9 +144,9 @@
 			{/if}
 		</div>
 
-		<!-- View Mode Switcher -->
+		<!-- View Mode Switcher (desktop pills + mobile select) -->
 		<div
-			class="hidden items-center gap-0.5 rounded-xl border p-0.5 xl:flex {studio.darkMode
+			class="hidden items-center gap-0.5 rounded-xl border p-0.5 md:flex {studio.darkMode
 				? 'border-white/10 bg-slate-900/80'
 				: 'border-slate-200 bg-slate-100'}"
 		>
@@ -167,6 +167,19 @@
 				</button>
 			{/each}
 		</div>
+
+		<select
+			aria-label="Studio Mode"
+			bind:value={studio.viewMode}
+			class="rounded-lg border px-1.5 py-1 text-[11px] outline-none md:hidden {studio.darkMode
+				? 'border-white/10 bg-slate-900 text-slate-200'
+				: 'border-slate-200 bg-slate-100 text-slate-800'}"
+		>
+			<option value="live2d">{t(studio.locale, 'studio')}</option>
+			<option value="holo">{t(studio.locale, 'holo')}</option>
+			<option value="sar">{t(studio.locale, 'sar')}</option>
+			<option value="pet">{t(studio.locale, 'pet')}</option>
+		</select>
 	</div>
 
 	<!-- Center: Tracking Mode Pills -->

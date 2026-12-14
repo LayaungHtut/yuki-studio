@@ -10,6 +10,7 @@
 	},
 	"scripts": {
 		"dev": "vite dev",
+		"dev:all": "node scripts/dev-all.mjs",
 		"backend": "powershell -NoProfile -Command \"$env:PYTHONPATH='backend;backend/.venv/Lib/site-packages'; python -m uvicorn yuki_backend.main:app --host 127.0.0.1 --port 8000 --reload\"",
 		"build": "vite build",
 		"preview": "vite preview",

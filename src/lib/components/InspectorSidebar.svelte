@@ -24,6 +24,7 @@
 		type ParamGroupId
 	} from '../types/live2d';
 	import { buildObsTransparentUrl } from '../types/obsBridge';
+	import { t } from '../i18n/translations';
 	import { studio, type InspectorTab } from '../stores/studio.svelte';
 	import CastTab from './CastTab.svelte';
 	import SpeechTab from './SpeechTab.svelte';
@@ -41,6 +42,23 @@
 	let copiedObs = $state(false);
 	let lightboxZoom = $state(150);
 	let lightboxDark = $state(true);
+	let petLaunchMsg = $state<string | null>(null);
+
+	async function launchNativePet() {
+		petLaunchMsg = null;
+		try {
+			const url = `${window.location.origin}${window.location.pathname}?pet=1&char=${encodeURIComponent(studio.characterId)}`;
+			const res = await fetch('/api/pet/launch', {
+				method: 'POST',
+				headers: { 'Content-Type': 'application/json' },
+				body: JSON.stringify({ url })
+			});
+			const data = await res.json();
+			petLaunchMsg = data.ok ? 'Launched Electron Desktop Pet!' : (data.error ?? 'Failed to launch');
+		} catch (err) {
+			petLaunchMsg = err instanceof Error ? err.message : String(err);
+		}
+	}
 
 	const tabs: { id: InspectorTab; label: string; icon: typeof Smile }[] = [
 		{ id: 'expressions', label: 'Mood', icon: Smile },
@@ -164,7 +182,7 @@
 					: 'opacity-65 hover:bg-white/5 hover:opacity-100'}"
 			>
 				<Icon class="h-3.5 w-3.5" />
-				<span>{tab.label}</span>
+				<span>{t(studio.locale, `tab_${tab.id}`)}</span>
 			</button>
 		{/each}
 	</div>
@@ -602,6 +620,21 @@
 						<Download class="h-3.5 w-3.5" />
 						<span>Raw Rig Assets ZIP</span>
 					</a>
+				</div>
+
+				<!-- Native Desktop Pet Overlay -->
+				<div class="rounded-xl border border-white/10 bg-slate-900/50 p-2.5 space-y-2">
+					<div class="font-semibold">Desktop Pet Overlay</div>
+					<button
+						type="button"
+						onclick={launchNativePet}
+						class="w-full rounded-lg border border-emerald-500/40 bg-emerald-500/15 py-1.5 font-medium text-emerald-300 hover:bg-emerald-500/25"
+					>
+						Pop Out Native Desktop Pet (Electron)
+					</button>
+					{#if petLaunchMsg}
+						<p class="text-[10px] text-sky-300">{petLaunchMsg}</p>
+					{/if}
 				</div>
 			</div>
 		{:else if studio.inspectorTab === 'cast'}

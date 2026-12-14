@@ -1,13 +1,8 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import Live2DStage from '#lib/components/Live2DStage.svelte';
-	import HoloCardStage from '#lib/components/HoloCardStage.svelte';
-	import SarCardStage from '#lib/components/SarCardStage.svelte';
 	import TopBar from '#lib/components/TopBar.svelte';
 	import InspectorSidebar from '#lib/components/InspectorSidebar.svelte';
-	import CommandPalette from '#lib/components/CommandPalette.svelte';
-	import PluginWidgetDock from '#lib/components/PluginWidgetDock.svelte';
-	import RigCreatorModal from '#lib/components/RigCreatorModal.svelte';
 	import { studio } from '#lib/stores/studio.svelte.ts';
 	import { fetchGitHubPackage } from '#lib/packages/githubPackageRepo.ts';
 	import { registerRemoteCharacterPacks } from '#lib/characters/registry.ts';
@@ -104,11 +99,15 @@
 
 			{#if studio.viewMode === 'holo'}
 				<section class="relative z-10 min-w-0 flex-1">
-					<HoloCardStage />
+					{#await import('#lib/components/HoloCardStage.svelte') then mod}
+						<mod.default />
+					{/await}
 				</section>
 			{:else if studio.viewMode === 'sar'}
 				<section class="relative z-10 min-w-0 flex-1">
-					<SarCardStage />
+					{#await import('#lib/components/SarCardStage.svelte') then mod}
+						<mod.default />
+					{/await}
 				</section>
 			{/if}
 
@@ -119,7 +118,22 @@
 			{/if}
 		</main>
 	</div>
-	<PluginWidgetDock />
-	<RigCreatorModal />
-	<CommandPalette />
+
+	{#if studio.activeWidgetIds.length > 0}
+		{#await import('#lib/components/PluginWidgetDock.svelte') then mod}
+			<mod.default />
+		{/await}
+	{/if}
+
+	{#if studio.rigCreatorOpen}
+		{#await import('#lib/components/RigCreatorModal.svelte') then mod}
+			<mod.default />
+		{/await}
+	{/if}
+
+	{#if studio.commandPaletteOpen}
+		{#await import('#lib/components/CommandPalette.svelte') then mod}
+			<mod.default />
+		{/await}
+	{/if}
 {/if}

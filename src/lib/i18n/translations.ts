@@ -20,7 +20,16 @@ const DICT: Record<Locale, Record<string, string>> = {
 		iphone: 'iPhone',
 		manual: 'Manual',
 		creator: 'Rig Creator',
-		bgm: 'BGM'
+		bgm: 'BGM',
+		tab_expressions: 'Mood',
+		tab_params: 'Params',
+		tab_physics: 'Phys',
+		tab_layers: 'Layers',
+		tab_cast: 'Cast',
+		tab_speech: 'TTS',
+		tab_tracking: 'Track',
+		tab_extensions: 'Pkgs',
+		tab_bridges: 'Export'
 	},
 	'zh-CN': {
 		studio: '工作室',
@@ -33,7 +42,16 @@ const DICT: Record<Locale, Record<string, string>> = {
 		iphone: 'iPhone',
 		manual: '手动',
 		creator: '角色工坊',
-		bgm: '音乐'
+		bgm: '音乐',
+		tab_expressions: '表情',
+		tab_params: '参数',
+		tab_physics: '物理',
+		tab_layers: '图层',
+		tab_cast: '舞台',
+		tab_speech: '语音',
+		tab_tracking: '面捕',
+		tab_extensions: '插件',
+		tab_bridges: '导出'
 	},
 	'zh-TW': {
 		studio: '工作室',
@@ -46,7 +64,16 @@ const DICT: Record<Locale, Record<string, string>> = {
 		iphone: 'iPhone',
 		manual: '手動',
 		creator: '角色工坊',
-		bgm: '音樂'
+		bgm: '音樂',
+		tab_expressions: '表情',
+		tab_params: '參數',
+		tab_physics: '物理',
+		tab_layers: '圖層',
+		tab_cast: '舞台',
+		tab_speech: '語音',
+		tab_tracking: '面捕',
+		tab_extensions: '插件',
+		tab_bridges: '匯出'
 	},
 	ja: {
 		studio: 'スタジオ',
@@ -59,7 +86,16 @@ const DICT: Record<Locale, Record<string, string>> = {
 		iphone: 'iPhone',
 		manual: '手動',
 		creator: 'リグ作成',
-		bgm: 'BGM'
+		bgm: 'BGM',
+		tab_expressions: '表情',
+		tab_params: '調整',
+		tab_physics: '物理',
+		tab_layers: 'レイヤー',
+		tab_cast: 'キャスト',
+		tab_speech: '音声',
+		tab_tracking: 'トラ킹',
+		tab_extensions: '拡張',
+		tab_bridges: '出力'
 	},
 	ko: {
 		studio: '스튜디오',
@@ -72,7 +108,16 @@ const DICT: Record<Locale, Record<string, string>> = {
 		iphone: 'iPhone',
 		manual: '수동',
 		creator: '리그 생성',
-		bgm: 'BGM'
+		bgm: 'BGM',
+		tab_expressions: '표정',
+		tab_params: '파라미터',
+		tab_physics: '물리',
+		tab_layers: '레이어',
+		tab_cast: '캐스트',
+		tab_speech: '음성',
+		tab_tracking: '트래킹',
+		tab_extensions: '확장',
+		tab_bridges: '내보내기'
 	}
 };
 
