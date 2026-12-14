@@ -10,12 +10,13 @@
 		PanelRightOpen,
 		Play,
 		RotateCcw,
+		Search,
 		SlidersHorizontal,
 		Smartphone,
 		Sun,
 		Sparkles
 	} from 'lucide-svelte';
-	import { studio } from '../stores/studio.svelte';
+	import { studio, type StudioViewMode } from '../stores/studio.svelte';
 	import type { TrackingMode } from '../types/live2d';
 
 	let pickerOpen = $state(false);
@@ -122,6 +123,30 @@
 				</div>
 			{/if}
 		</div>
+
+		<!-- View Mode Switcher -->
+		<div
+			class="hidden items-center gap-0.5 rounded-xl border p-0.5 xl:flex {studio.darkMode
+				? 'border-white/10 bg-slate-900/80'
+				: 'border-slate-200 bg-slate-100'}"
+		>
+			{#each [
+				{ id: 'live2d', label: 'Studio' },
+				{ id: 'holo', label: 'Holo Card' },
+				{ id: 'sar', label: 'SAR 3D' },
+				{ id: 'pet', label: 'Pet' }
+			] as vm (vm.id)}
+				<button
+					type="button"
+					onclick={() => (studio.viewMode = vm.id as StudioViewMode)}
+					class="rounded-lg px-2 py-1 text-[11px] font-medium transition {studio.viewMode === vm.id
+						? 'bg-indigo-500 text-white shadow-sm'
+						: 'opacity-70 hover:opacity-100'}"
+				>
+					{vm.label}
+				</button>
+			{/each}
+		</div>
 	</div>
 
 	<!-- Center: Tracking Mode Pills -->
@@ -189,6 +214,17 @@
 
 	<!-- Right: Quick Tools + Backend Status -->
 	<div class="flex items-center gap-1.5">
+		<button
+			type="button"
+			title="Command Palette (Ctrl+K)"
+			onclick={() => (studio.commandPaletteOpen = true)}
+			class="hidden items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] opacity-75 transition hover:opacity-100 sm:flex {studio.darkMode
+				? 'border-white/10 bg-slate-900/80'
+				: 'border-slate-200 bg-slate-100'}"
+		>
+			<Search class="h-3 w-3" />
+			<span>⌘K</span>
+		</button>
 		<span
 			title={studio.backendOnline ? 'FastAPI Backend Connected' : 'FastAPI Backend Offline'}
 			class="hidden items-center gap-1.5 rounded-full border px-2 py-0.5 text-[11px] lg:flex {studio.backendOnline

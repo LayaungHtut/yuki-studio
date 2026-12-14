@@ -4,7 +4,9 @@
 	import { Live2DPhysicsEngine } from '../engine/physics';
 	import { AudioLipSyncAnalyzer, WebcamFaceTracker } from '../engine/faceTracker';
 	import { IPhoneVtsTracker } from '../engine/iphoneTracker';
-	import { createSoloCast } from '../stage/cast';
+	import { applyActorView, createSoloCast } from '../stage/cast';
+	import { findMd3Backdrop } from '../stage/md3Backdrops';
+	import GuestActorCanvas from './GuestActorCanvas.svelte';
 	import { parseRigManifest } from '../characters/parseRig';
 	import { ObsBridgeSocket, probeObsBridge } from '../bridge/obsBridgeClient';
 	import { getOrCreatePresenceId } from '../bridge/presenceId';
@@ -385,6 +387,14 @@
 				working.ParamMouthOpenY = Math.max(working.ParamMouthOpenY, vol);
 			}
 
+			if (studio.speechMouthOverride) {
+				for (const [k, v] of Object.entries(studio.speechMouthOverride)) {
+					if (typeof v === 'number') {
+						working[k as ParamId] = v;
+					}
+				}
+			}
+
 			if (agentParamOverrides) {
 				for (const [k, v] of Object.entries(agentParamOverrides)) {
 					if (typeof v === 'number') {
@@ -401,11 +411,16 @@
 			studio.liveParams = { ...finalParams };
 		}
 
-		renderer.updatePartState(studio.partStates);
-		renderer.render(finalParams, {
-			...studio.renderOptions,
-			backgroundStyle: studio.isObsMode ? 'transparent' : studio.renderOptions.backgroundStyle
+		const mainView = applyActorView(studio.renderOptions, studio.stageCast.main, {
+			...studio.renderOptions
 		});
+		mainView.backgroundStyle =
+			studio.isObsMode || studio.viewMode === 'pet'
+				? 'transparent'
+				: studio.renderOptions.backgroundStyle;
+
+		renderer.updatePartState(studio.partStates);
+		renderer.render(finalParams, mainView);
 
 		// Broadcast to OBS mirror if primary studio
 		if (!studio.isObsMode && obsSocket && studio.obsStatus.obsCount > 0) {
@@ -502,6 +517,7 @@
 
 	onMount(() => {
 		if (!canvasEl) return;
+		studio.liveCanvasEl = canvasEl;
 		renderer = new Live2DWebGLRenderer(canvasEl, {
 			onContextRestored: () => void loadActiveCharacter()
 		});
@@ -564,14 +580,27 @@
 		if (presenceTimer !== null) clearInterval(presenceTimer);
 		renderer?.dispose();
 		renderer = null;
+		if (studio.liveCanvasEl === canvasEl) studio.liveCanvasEl = null;
+	});
+
+	const md3BgColor = $derived.by(() => {
+		if (studio.isObsMode || studio.viewMode === 'pet') return null;
+		if (studio.renderOptions.backgroundStyle !== 'md3') return null;
+		return findMd3Backdrop(studio.renderOptions.backgroundColorId)?.color ?? '#141218';
 	});
 
 	const bgClass = $derived.by(() => {
-		if (studio.isObsMode || studio.renderOptions.backgroundStyle === 'transparent') {
+		if (
+			studio.isObsMode ||
+			studio.viewMode === 'pet' ||
+			studio.renderOptions.backgroundStyle === 'transparent'
+		) {
 			return 'bg-transparent';
 		}
 		if (studio.renderOptions.backgroundStyle === 'chroma') return 'bg-[#00ff00]';
 		if (studio.renderOptions.backgroundStyle === 'dark') return 'bg-slate-950';
+		if (studio.renderOptions.backgroundStyle === 'md3') return '';
+		if (studio.renderOptions.backgroundStyle === 'image') return 'bg-slate-950';
 		return studio.darkMode
 			? 'bg-gradient-to-br from-slate-950 via-slate-900 to-indigo-950'
 			: 'bg-gradient-to-br from-slate-100 via-sky-50 to-indigo-100';
@@ -581,6 +610,11 @@
 <div
 	bind:this={containerEl}
 	class="relative h-full w-full overflow-hidden select-none {bgClass}"
+	style={md3BgColor
+		? `background-color: ${md3BgColor};`
+		: studio.renderOptions.backgroundStyle === 'image' && studio.renderOptions.backgroundImageUrl
+			? `background-image: url(${studio.renderOptions.backgroundImageUrl}); background-size: cover; background-position: center;`
+			: ''}
 	role="application"
 	aria-label="Live2D WebGL2 Stage"
 	onpointermove={handlePointerMove}
@@ -590,7 +624,12 @@
 	onwheel={handleWheel}
 	ondblclick={() => studio.resetView()}
 >
-	<canvas bind:this={canvasEl} class="h-full w-full block cursor-grab active:cursor-grabbing"></canvas>
+	<!-- Multi-character stage guest actors rendered behind/beside main actor -->
+	{#each studio.stageCast.guests as guest (guest.key)}
+		<GuestActorCanvas {guest} />
+	{/each}
+
+	<canvas bind:this={canvasEl} class="relative z-10 h-full w-full block cursor-grab active:cursor-grabbing"></canvas>
 
 	<!-- Hidden video element for MediaPipe webcam capture -->
 	<video bind:this={videoEl} class="hidden" playsinline muted></video>

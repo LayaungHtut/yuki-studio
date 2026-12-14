@@ -4,6 +4,7 @@ import {
 	EXPRESSION_PRESETS,
 	VOWEL_PRESETS,
 	type FaceTrackingConfig,
+	type HoloCardSettings,
 	type IPhoneBridgeStatus,
 	type Live2DPartMeta,
 	type ParamId,
@@ -27,13 +28,31 @@ import type { CharacterId, CharacterPack } from '../characters/types';
 import { UNAVAILABLE_OBS_STATUS, type ObsBridgeStatus } from '../types/obsBridge';
 import type { AgentStatusResponse } from '../types/agentDriver';
 import type { Locale } from '../i18n/translations';
+import {
+	addGuest,
+	arrangeCast,
+	createSoloCast,
+	linkAll,
+	linkOnly,
+	patchActor,
+	removeGuest,
+	type GuestActor,
+	type StageCast
+} from '../stage/cast';
+import type { LoadedGitHubPackage } from '../packages/packageProtocol';
+import type { WornAccessory } from '../accessories/userAccessories';
+
+export type StudioViewMode = 'live2d' | 'holo' | 'sar' | 'pet';
 
 export type InspectorTab =
 	| 'expressions'
 	| 'params'
 	| 'physics'
 	| 'layers'
+	| 'cast'
+	| 'speech'
 	| 'tracking'
+	| 'extensions'
 	| 'bridges';
 
 export const DEFAULT_PHYSICS_CONFIG: PhysicsConfig = {
@@ -60,10 +79,23 @@ export const DEFAULT_RENDER_OPTIONS: RenderOptions = {
 	head9AxisEnabled: true,
 	backgroundStyle: 'studio',
 	backgroundImageUrl: null,
-	backgroundColorId: null,
+	backgroundColorId: 'surface-dark',
 	zoom: 1.0,
 	panX: 0,
 	panY: 0
+};
+
+export const DEFAULT_HOLO_SETTINGS: HoloCardSettings = {
+	displayMode: 'slab',
+	depth: 1.25,
+	thickness: 22,
+	contourGlow: 1.15,
+	foilPower: 0.85,
+	bgPreset: 'prism_cosmos',
+	frameStyle: 'ssr',
+	subjectMode: 'live2d',
+	freezeSubject: false,
+	immersive: false
 };
 
 export class StudioState {
@@ -73,9 +105,17 @@ export class StudioState {
 	loadingRig = $state(false);
 	rigError = $state<string | null>(null);
 
+	viewMode = $state<StudioViewMode>('live2d');
+	isObsMode = $state(false);
+	commandPaletteOpen = $state(false);
+
+	// Reference to live WebGL2 canvas for Holo Card / SAR Card live texture streaming
+	liveCanvasEl = $state<HTMLCanvasElement | null>(null);
+
 	// Control parameters (pre-physics) and live rendered parameters (post-physics)
 	controlParams = $state<ParamValues>(createDefaultParams());
 	liveParams = $state<ParamValues>(createDefaultParams());
+	speechMouthOverride = $state<Partial<ParamValues> | null>(null);
 
 	activeExpressionId = $state<string>('default');
 	activeVowelId = $state<string>('REST');
@@ -84,6 +124,15 @@ export class StudioState {
 	trackingConfig = $state<FaceTrackingConfig>(createDefaultTrackingConfig());
 	trackingSource = $state<TrackingSource>('webcam');
 	renderOptions = $state<RenderOptions>({ ...DEFAULT_RENDER_OPTIONS });
+	holoSettings = $state<HoloCardSettings>({ ...DEFAULT_HOLO_SETTINGS });
+
+	// Multi-character cast
+	stageCast = $state<StageCast>(createSoloCast());
+
+	// Extensions, Packages, Plugins, Accessories
+	loadedPackages = $state<LoadedGitHubPackage[]>([]);
+	wornAccessories = $state<WornAccessory[]>([]);
+	activeWidgetIds = $state<string[]>([]);
 
 	partStates = $state<Record<string, { visible: boolean; opacity: number }>>({});
 	previewPart = $state<Live2DPartMeta | null>(null);
@@ -121,7 +170,6 @@ export class StudioState {
 	inspectorOpen = $state(true);
 	darkMode = $state(true);
 	locale = $state<Locale>('en');
-	isObsMode = $state(false);
 	renderFps = $state(0);
 
 	// Incrementing signals for stage actions
@@ -202,6 +250,31 @@ export class StudioState {
 			panX: 0,
 			panY: 0
 		};
+	}
+
+	// Multi-character cast helpers
+	addCastGuest(characterId: CharacterId): void {
+		this.stageCast = addGuest(this.stageCast, characterId);
+	}
+
+	removeCastGuest(actorId: string): void {
+		this.stageCast = removeGuest(this.stageCast, actorId);
+	}
+
+	patchCastActor(actorId: string, patch: Partial<Omit<GuestActor, 'id' | 'characterId'>>): void {
+		this.stageCast = patchActor(this.stageCast, actorId, patch);
+	}
+
+	autoArrangeCast(): void {
+		this.stageCast = arrangeCast(this.stageCast);
+	}
+
+	linkAllCast(): void {
+		this.stageCast = linkAll(this.stageCast);
+	}
+
+	linkOnlyActor(actorId: string): void {
+		this.stageCast = linkOnly(this.stageCast, actorId);
 	}
 
 	syncPartStatesFromManifest(manifest: RigManifest): void {

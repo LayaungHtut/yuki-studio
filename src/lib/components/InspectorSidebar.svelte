@@ -6,11 +6,14 @@
 		Eye,
 		EyeOff,
 		Layers,
+		Package,
 		Plug,
 		Radio,
 		RotateCcw,
 		Sliders,
 		Smile,
+		Users,
+		Volume2,
 		Wind,
 		X
 	} from 'lucide-svelte';
@@ -22,6 +25,9 @@
 	} from '../types/live2d';
 	import { buildObsTransparentUrl } from '../types/obsBridge';
 	import { studio, type InspectorTab } from '../stores/studio.svelte';
+	import CastTab from './CastTab.svelte';
+	import SpeechTab from './SpeechTab.svelte';
+	import ExtensionsTab from './ExtensionsTab.svelte';
 
 	let paramSearch = $state('');
 	let paramGroup = $state<ParamGroupId | 'all'>('all');
@@ -37,10 +43,13 @@
 	const tabs: { id: InspectorTab; label: string; icon: typeof Smile }[] = [
 		{ id: 'expressions', label: 'Mood', icon: Smile },
 		{ id: 'params', label: 'Params', icon: Sliders },
-		{ id: 'physics', label: 'Physics', icon: Wind },
+		{ id: 'physics', label: 'Phys', icon: Wind },
 		{ id: 'layers', label: 'Layers', icon: Layers },
+		{ id: 'cast', label: 'Cast', icon: Users },
+		{ id: 'speech', label: 'TTS', icon: Volume2 },
 		{ id: 'tracking', label: 'Track', icon: Activity },
-		{ id: 'bridges', label: 'Bridges', icon: Plug }
+		{ id: 'extensions', label: 'Pkgs', icon: Package },
+		{ id: 'bridges', label: 'Export', icon: Plug }
 	];
 
 	const filteredParams = $derived.by(() => {
@@ -138,7 +147,7 @@
 >
 	<!-- Tab Strip -->
 	<div
-		class="grid grid-cols-6 gap-0.5 border-b p-1.5 {studio.darkMode
+		class="grid grid-cols-5 gap-0.5 border-b p-1.5 {studio.darkMode
 			? 'border-white/10'
 			: 'border-slate-200'}"
 	>
@@ -561,19 +570,41 @@
 					</div>
 				</div>
 
-				<!-- FastAPI Rig ZIP Export -->
+				<!-- FastAPI Pro Export Pipeline -->
 				<div class="rounded-xl border border-white/10 bg-slate-900/50 p-2.5 space-y-2">
-					<div class="font-semibold">Rig Export (Python FastAPI)</div>
+					<div class="font-semibold">Pro Export Pipeline (Python FastAPI)</div>
+					<a
+						href="/api/export/psd/{studio.characterId}"
+						download="{studio.characterId}-live2d.psd"
+						class="flex w-full items-center justify-center gap-1.5 rounded-lg bg-indigo-500 py-1.5 font-semibold text-white hover:bg-indigo-400"
+					>
+						<Download class="h-3.5 w-3.5" />
+						<span>Download Layered PSD (.psd)</span>
+					</a>
+					<a
+						href="/api/export/cubism-kit/{studio.characterId}"
+						download="{studio.characterId}-cubism-kit.zip"
+						class="flex w-full items-center justify-center gap-1.5 rounded-lg border border-indigo-400/50 bg-indigo-500/15 py-1.5 font-medium text-indigo-300 hover:bg-indigo-500/25"
+					>
+						<Download class="h-3.5 w-3.5" />
+						<span>Cubism / VTS Kit ZIP (PSD + Parts)</span>
+					</a>
 					<a
 						href="/api/export/character-zip/{studio.characterId}"
 						download="{studio.characterId}-rig.zip"
 						class="flex w-full items-center justify-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/15 py-1.5 font-medium text-sky-300 hover:bg-sky-500/25"
 					>
 						<Download class="h-3.5 w-3.5" />
-						<span>Download {studio.characterId} Rig ZIP</span>
+						<span>Raw Rig Assets ZIP</span>
 					</a>
 				</div>
 			</div>
+		{:else if studio.inspectorTab === 'cast'}
+			<CastTab />
+		{:else if studio.inspectorTab === 'speech'}
+			<SpeechTab />
+		{:else if studio.inspectorTab === 'extensions'}
+			<ExtensionsTab />
 		{/if}
 	</div>
 </aside>

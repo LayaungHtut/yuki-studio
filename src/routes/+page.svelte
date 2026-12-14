@@ -1,12 +1,22 @@
 <script lang="ts">
 	import { onMount } from 'svelte';
 	import Live2DStage from '#lib/components/Live2DStage.svelte';
+	import HoloCardStage from '#lib/components/HoloCardStage.svelte';
+	import SarCardStage from '#lib/components/SarCardStage.svelte';
 	import TopBar from '#lib/components/TopBar.svelte';
 	import InspectorSidebar from '#lib/components/InspectorSidebar.svelte';
+	import CommandPalette from '#lib/components/CommandPalette.svelte';
 	import { studio } from '#lib/stores/studio.svelte.ts';
+	import { fetchGitHubPackage } from '#lib/packages/githubPackageRepo.ts';
+	import { registerRemoteCharacterPacks } from '#lib/characters/registry.ts';
 	import type { TrackingMode } from '#lib/types/live2d.ts';
 
 	function handleKeydown(e: KeyboardEvent) {
+		if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'k') {
+			e.preventDefault();
+			studio.commandPaletteOpen = !studio.commandPaletteOpen;
+			return;
+		}
 		const target = e.target as HTMLElement | null;
 		if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)) {
 			return;
@@ -31,13 +41,28 @@
 		const isObs = sp.get('obs') === '1' || sp.get('obs') === 'true';
 		studio.isObsMode = isObs;
 
+		if (sp.get('card') === '1') studio.viewMode = 'holo';
+		else if (sp.get('sar') === '1') studio.viewMode = 'sar';
+		else if (sp.get('pet') === '1') studio.viewMode = 'pet';
+
 		const modeParam = sp.get('mode') as TrackingMode | null;
 		if (modeParam && ['cursor', 'demo', 'webcam', 'manual', 'gyro'].includes(modeParam)) {
 			studio.setTrackingMode(modeParam);
 		}
 
 		const charParam = sp.get('char');
-		void studio.initFromBackend().then(() => {
+		const pkgParam = sp.get('pkg');
+
+		void studio.initFromBackend().then(async () => {
+			if (pkgParam) {
+				try {
+					const pkg = await fetchGitHubPackage(pkgParam);
+					if (pkg.characters.length > 0) registerRemoteCharacterPacks(pkg.characters);
+					studio.loadedPackages = [...studio.loadedPackages, pkg];
+				} catch {
+					// Ignore invalid pkg param on boot
+				}
+			}
 			if (charParam) {
 				studio.selectCharacter(charParam);
 			}
@@ -46,25 +71,49 @@
 </script>
 
 <svelte:head>
-	<title>Yuki Studio — Live2D WebGL2 & FastAPI</title>
+	<title>Yuki Studio — Live2D WebGL2, 3D Cards & FastAPI</title>
 </svelte:head>
 
 <svelte:window onkeydown={handleKeydown} />
 
-{#if studio.isObsMode}
-	<main class="h-screen w-screen overflow-hidden bg-transparent">
+{#if studio.isObsMode || studio.viewMode === 'pet'}
+	<main class="relative h-screen w-screen overflow-hidden bg-transparent">
 		<Live2DStage />
+		{#if studio.viewMode === 'pet' && !studio.isObsMode}
+			<button
+				type="button"
+				onclick={() => (studio.viewMode = 'live2d')}
+				class="absolute right-3 top-3 z-30 rounded-full border border-white/15 bg-slate-950/75 px-3 py-1 text-[11px] text-slate-200 backdrop-blur-md hover:bg-slate-800"
+			>
+				Exit Pet Mode
+			</button>
+		{/if}
 	</main>
 {:else}
 	<div class="flex h-screen w-screen flex-col overflow-hidden bg-slate-950 text-slate-100">
 		<TopBar />
-		<main class="flex min-h-0 flex-1 overflow-hidden">
-			<section class="relative min-w-0 flex-1">
+		<main class="relative flex min-h-0 flex-1 overflow-hidden">
+			<!-- Keep Live2DStage mounted so Holo/SAR card modes can stream live character textures -->
+			<section
+				class="relative min-w-0 flex-1 {studio.viewMode === 'live2d' ? 'block' : 'pointer-events-none absolute inset-0 opacity-0'}"
+			>
 				<Live2DStage />
 			</section>
-			{#if studio.inspectorOpen}
+
+			{#if studio.viewMode === 'holo'}
+				<section class="relative z-10 min-w-0 flex-1">
+					<HoloCardStage />
+				</section>
+			{:else if studio.viewMode === 'sar'}
+				<section class="relative z-10 min-w-0 flex-1">
+					<SarCardStage />
+				</section>
+			{/if}
+
+			{#if studio.inspectorOpen && studio.viewMode === 'live2d'}
 				<InspectorSidebar />
 			{/if}
 		</main>
 	</div>
+	<CommandPalette />
 {/if}

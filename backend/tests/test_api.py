@@ -53,3 +53,26 @@ def test_characters_list():
     body = res.json()
     assert body["ok"] is True
     assert isinstance(body["packs"], list)
+
+
+def test_rig_inspect_langcore():
+    res = client.get("/api/rig/inspect/langcore")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["ok"] is True
+    assert body["partCount"] > 20
+    assert body["missingParts"] == []
+
+
+def test_export_psd_langcore():
+    res = client.get("/api/export/psd/langcore")
+    assert res.status_code == 200
+    assert res.content[:4] == b"8BPS"
+
+
+def test_pet_status():
+    res = client.get("/api/pet/status")
+    assert res.status_code == 200
+    body = res.json()
+    assert body["available"] is True
+    assert body["running"] is False
