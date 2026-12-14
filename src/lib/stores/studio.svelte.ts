@@ -49,8 +49,11 @@ export type InspectorTab =
 	| 'params'
 	| 'physics'
 	| 'layers'
+	| 'rig'
 	| 'cast'
 	| 'speech'
+	| 'ai'
+	| 'timeline'
 	| 'tracking'
 	| 'extensions'
 	| 'bridges';
@@ -117,6 +120,9 @@ export class StudioState {
 	controlParams = $state<ParamValues>(createDefaultParams());
 	liveParams = $state<ParamValues>(createDefaultParams());
 	speechMouthOverride = $state<Partial<ParamValues> | null>(null);
+	timelineOverride = $state<Partial<ParamValues> | null>(null);
+	oscOverride = $state<Partial<ParamValues> | null>(null);
+	rigEditTick = $state(0);
 
 	activeExpressionId = $state<string>('default');
 	activeVowelId = $state<string>('REST');

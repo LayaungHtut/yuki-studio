@@ -104,5 +104,58 @@ def test_rig_creator_roundtrip():
         assert body["ok"] is True
         assert body["partCount"] == 1
         assert body["pack"]["id"] == cid
+
+        # Milestone 3: Visual Rig Editor update
+        upd = client.put(
+            f"/api/rig/update/{cid}",
+            json={"parts": [{"id": "face", "pivot": [128, 110], "zIndex": 35}]},
+        )
+        assert upd.status_code == 200
+        assert upd.json()["ok"] is True
     finally:
         shutil.rmtree(custom_rigs_root() / cid, ignore_errors=True)
+
+
+def test_vtuber_ai_chat_and_stream():
+    res = client.post("/api/ai/chat", json={"message": "Wow this is awesome!", "provider": "local"})
+    assert res.status_code == 200
+    body = res.json()
+    assert body["ok"] is True
+    assert body["expression"] in ("happy", "surprised")
+    assert len(body["keyframes"]) >= 2
+
+    st = client.post("/api/ai/stream-chat", json={"platform": "twitch", "author": "Viewer1", "text": "Hello!"})
+    assert st.status_code == 200
+    assert st.json()["ok"] is True
+
+
+def test_osc_codec_and_status():
+    from yuki_backend.routers.osc_bridge import decode_osc_packet, encode_osc_message
+
+    pkt = encode_osc_message("/VMC/Ext/Blend/Val", ["Blink_L", 0.75])
+    decoded = decode_osc_packet(pkt)
+    assert len(decoded) == 1
+    assert decoded[0][0] == "/VMC/Ext/Blend/Val"
+    assert decoded[0][1][0] == "Blink_L"
+    assert abs(decoded[0][1][1] - 0.75) < 1e-5
+
+    st = client.get("/api/osc/status")
+    assert st.status_code == 200
+    assert st.json()["running"] is False
+
+
+def test_workspace_sqlite_crud():
+    create = client.post(
+        "/api/workspace/timelines",
+        json={"id": "pytest-tl-1", "name": "Test Wave", "payload": {"keyframes": []}},
+    )
+    assert create.status_code == 200
+    assert create.json()["ok"] is True
+
+    listing = client.get("/api/workspace/timelines")
+    assert listing.status_code == 200
+    assert any(item["id"] == "pytest-tl-1" for item in listing.json()["items"])
+
+    deleted = client.delete("/api/workspace/timelines/pytest-tl-1")
+    assert deleted.status_code == 200
+    assert deleted.json()["deleted"] is True

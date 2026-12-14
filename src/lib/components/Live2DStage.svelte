@@ -41,6 +41,7 @@
 
 	let obsSocket: ObsBridgeSocket | null = null;
 	let agentEngine: AgentDriverEngine | null = null;
+	let oscEventSource: EventSource | null = null;
 	let presenceTimer: number | null = null;
 	let rigAbort: AbortController | null = null;
 	let activePinchDist = 0;
@@ -333,6 +334,22 @@
 				}
 			}
 
+			if (studio.timelineOverride) {
+				for (const [k, v] of Object.entries(studio.timelineOverride)) {
+					if (typeof v === 'number') {
+						working[k as ParamId] = v;
+					}
+				}
+			}
+
+			if (studio.oscOverride) {
+				for (const [k, v] of Object.entries(studio.oscOverride)) {
+					if (typeof v === 'number') {
+						working[k as ParamId] = v;
+					}
+				}
+			}
+
 			if (agentEngine?.sample(working, dt)) {
 				if (agentEngine.isControllingEyes()) allowAutoBlink = false;
 			}
@@ -453,6 +470,15 @@
 		void syncMicState();
 	});
 
+	// React to live Visual Rig Editor pivot/bounds changes
+	$effect(() => {
+		if (studio.rigEditTick > 0 && renderer && studio.manifest) {
+			for (const p of studio.manifest.parts) {
+				renderer.updatePartGeometry(p.id, p.bounds, p.pivot);
+			}
+		}
+	});
+
 	// React to calibrate signal
 	$effect(() => {
 		if (studio.calibrateTick > 0) {
@@ -502,6 +528,22 @@
 		// Connect Agent Driver bridge
 		connectAgentDriver();
 
+		// Connect OSC / VMC SSE stream
+		if (typeof EventSource !== 'undefined' && !studio.isObsMode) {
+			const es = new EventSource('/api/osc/stream');
+			oscEventSource = es;
+			es.addEventListener('osc', (ev) => {
+				try {
+					const parsed = JSON.parse((ev as MessageEvent).data) as { params?: Partial<ParamValues> };
+					if (parsed.params) {
+						studio.oscOverride = { ...(studio.oscOverride ?? {}), ...parsed.params };
+					}
+				} catch {
+					// Ignore malformed OSC SSE events
+				}
+			});
+		}
+
 		// Presence heartbeat
 		const presenceId = getOrCreatePresenceId();
 		const beat = async () => {
@@ -536,6 +578,8 @@
 		obsSocket?.dispose();
 		agentEngine?.dispose();
 		agentEngine = null;
+		oscEventSource?.close();
+		oscEventSource = null;
 		if (presenceTimer !== null) clearInterval(presenceTimer);
 		renderer?.dispose();
 		renderer = null;

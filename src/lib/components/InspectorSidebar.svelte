@@ -1,10 +1,12 @@
 <script lang="ts">
 	import {
 		Activity,
+		Bot,
 		Copy,
 		Download,
 		Eye,
 		EyeOff,
+		Film,
 		Layers,
 		Package,
 		Plug,
@@ -15,6 +17,7 @@
 		Users,
 		Volume2,
 		Wind,
+		Wrench,
 		X
 	} from 'lucide-svelte';
 	import {
@@ -31,6 +34,9 @@
 	import ExtensionsTab from './ExtensionsTab.svelte';
 	import HeadDirectionPad from './HeadDirectionPad.svelte';
 	import LookPresetBar from './LookPresetBar.svelte';
+	import RigEditorTab from './RigEditorTab.svelte';
+	import VtuberAiTab from './VtuberAiTab.svelte';
+	import TimelineTab from './TimelineTab.svelte';
 
 	let paramSearch = $state('');
 	let paramGroup = $state<ParamGroupId | 'all'>('all');
@@ -43,6 +49,21 @@
 	let lightboxZoom = $state(150);
 	let lightboxDark = $state(true);
 	let petLaunchMsg = $state<string | null>(null);
+	let oscRunning = $state(false);
+	let oscPort = $state(39539);
+
+	async function toggleOscBridge() {
+		const endpoint = oscRunning ? '/api/osc/stop' : '/api/osc/start';
+		const res = await fetch(endpoint, {
+			method: 'POST',
+			headers: { 'Content-Type': 'application/json' },
+			body: JSON.stringify({ port: Number(oscPort) || 39539 })
+		}).catch(() => null);
+		if (res?.ok) {
+			const data = await res.json();
+			oscRunning = Boolean(data.status?.running);
+		}
+	}
 
 	async function launchNativePet() {
 		petLaunchMsg = null;
@@ -65,8 +86,11 @@
 		{ id: 'params', label: 'Params', icon: Sliders },
 		{ id: 'physics', label: 'Phys', icon: Wind },
 		{ id: 'layers', label: 'Layers', icon: Layers },
+		{ id: 'rig', label: 'Rig', icon: Wrench },
 		{ id: 'cast', label: 'Cast', icon: Users },
 		{ id: 'speech', label: 'TTS', icon: Volume2 },
+		{ id: 'ai', label: 'AI', icon: Bot },
+		{ id: 'timeline', label: 'Anim', icon: Film },
 		{ id: 'tracking', label: 'Track', icon: Activity },
 		{ id: 'extensions', label: 'Pkgs', icon: Package },
 		{ id: 'bridges', label: 'Export', icon: Plug }
@@ -167,7 +191,7 @@
 >
 	<!-- Tab Strip -->
 	<div
-		class="grid grid-cols-5 gap-0.5 border-b p-1.5 {studio.darkMode
+		class="grid grid-cols-6 gap-0.5 border-b p-1.5 {studio.darkMode
 			? 'border-white/10'
 			: 'border-slate-200'}"
 	>
@@ -636,11 +660,39 @@
 						<p class="text-[10px] text-sky-300">{petLaunchMsg}</p>
 					{/if}
 				</div>
+
+				<!-- OSC / VMC UDP Bridge -->
+				<div class="rounded-xl border border-white/10 bg-slate-900/50 p-2.5 space-y-2">
+					<div class="flex items-center justify-between">
+						<span class="font-semibold">OSC / VMC UDP Bridge</span>
+						<span class="text-[10px] {oscRunning ? 'text-emerald-400' : 'opacity-55'}">
+							{oscRunning ? `Listening :${oscPort}` : 'Idle'}
+						</span>
+					</div>
+					<div class="flex gap-1.5">
+						<input type="number" bind:value={oscPort} class="w-20 rounded-lg border border-white/10 bg-slate-950 px-2 py-1 text-xs" />
+						<button
+							type="button"
+							onclick={toggleOscBridge}
+							class="flex-1 rounded-lg py-1 font-medium {oscRunning
+								? 'bg-rose-500/20 text-rose-300'
+								: 'bg-sky-500 text-white hover:bg-sky-400'}"
+						>
+							{oscRunning ? 'Stop OSC' : 'Start VMC/OSC Listener'}
+						</button>
+					</div>
+				</div>
 			</div>
+		{:else if studio.inspectorTab === 'rig'}
+			<RigEditorTab />
 		{:else if studio.inspectorTab === 'cast'}
 			<CastTab />
 		{:else if studio.inspectorTab === 'speech'}
 			<SpeechTab />
+		{:else if studio.inspectorTab === 'ai'}
+			<VtuberAiTab />
+		{:else if studio.inspectorTab === 'timeline'}
+			<TimelineTab />
 		{:else if studio.inspectorTab === 'extensions'}
 			<ExtensionsTab />
 		{/if}

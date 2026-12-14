@@ -8,7 +8,19 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import settings
-from .routers import agent_driver, characters, export_pipeline, iphone_bridge, obs_bridge, pet_bridge, presence, rig_creator
+from .routers import (
+    agent_driver,
+    characters,
+    export_pipeline,
+    iphone_bridge,
+    obs_bridge,
+    osc_bridge,
+    pet_bridge,
+    presence,
+    rig_creator,
+    vtuber_ai,
+    workspace_store,
+)
 
 
 @asynccontextmanager
@@ -17,6 +29,7 @@ async def lifespan(_app: FastAPI):
     settings.audio_dir.mkdir(parents=True, exist_ok=True)
     yield
     iphone_bridge.iphone_bridge.close()
+    osc_bridge.osc_hub.stop()
 
 
 app = FastAPI(
@@ -41,6 +54,9 @@ app.include_router(characters.router)
 app.include_router(export_pipeline.router)
 app.include_router(pet_bridge.router)
 app.include_router(rig_creator.router)
+app.include_router(vtuber_ai.router)
+app.include_router(osc_bridge.router)
+app.include_router(workspace_store.router)
 
 
 @app.get("/api/health")
