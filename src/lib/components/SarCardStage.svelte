@@ -1,6 +1,6 @@
 <script lang="ts">
 	import { onDestroy, onMount } from 'svelte';
-	import { Download, Layers, Upload } from 'lucide-svelte';
+	import { Download, Layers, Save, Trash2, Upload, Video } from 'lucide-svelte';
 	import { createSarRenderer, type SarLook, type SarRenderer } from '../sarCard/sarRenderer';
 	import {
 		DEFAULT_FACE,
@@ -24,6 +24,88 @@
 	let pointerYaw = 0;
 	let pointerPitch = 0;
 	let pointerInside = false;
+
+	const LIBRARY_KEY = 'yuki-sar-library-v1';
+	let savedCards = $state<SarItem[]>([]);
+	let recording = $state(false);
+	let recorder: MediaRecorder | null = null;
+
+	function loadLibrary() {
+		try {
+			const raw = localStorage.getItem(LIBRARY_KEY);
+			if (raw) savedCards = JSON.parse(raw) as SarItem[];
+		} catch {
+			savedCards = [];
+		}
+	}
+
+	function saveToLibrary() {
+		const item: SarItem = {
+			id: `sar-${Date.now()}`,
+			kind: 'card',
+			name: title.trim() || studio.currentPack.i18n.en.name,
+			createdAt: Date.now(),
+			face: { title, rarity, fit: { scale: 1, x: 0, y: 0 } },
+			effect: { ...sarEffect },
+			settings: { ...DEFAULT_SETTINGS, angle: autoAngle }
+		};
+		savedCards = [item, ...savedCards].slice(0, 20);
+		try {
+			localStorage.setItem(LIBRARY_KEY, JSON.stringify(savedCards));
+		} catch {
+			// Ignore quota errors
+		}
+	}
+
+	function deleteFromLibrary(id: string) {
+		savedCards = savedCards.filter((c) => c.id !== id);
+		try {
+			localStorage.setItem(LIBRARY_KEY, JSON.stringify(savedCards));
+		} catch {
+			// Ignore
+		}
+	}
+
+	function applySavedCard(item: SarItem) {
+		if (item.effect) sarEffect = { ...item.effect };
+		if (item.face) {
+			title = item.face.title;
+			rarity = item.face.rarity;
+			renderer?.upload('u_fg', buildFrameCanvas());
+		}
+		if (item.settings) autoAngle = item.settings.angle;
+	}
+
+	function toggleRecordWebm() {
+		if (recording && recorder) {
+			recorder.stop();
+			return;
+		}
+		if (!canvasEl || typeof MediaRecorder === 'undefined') return;
+		const stream = canvasEl.captureStream(30);
+		const chunks: Blob[] = [];
+		const mr = new MediaRecorder(stream, { mimeType: 'video/webm' });
+		recorder = mr;
+		recording = true;
+		mr.ondataavailable = (e) => {
+			if (e.data.size > 0) chunks.push(e.data);
+		};
+		mr.onstop = () => {
+			recording = false;
+			recorder = null;
+			const blob = new Blob(chunks, { type: 'video/webm' });
+			const url = URL.createObjectURL(blob);
+			const a = document.createElement('a');
+			a.href = url;
+			a.download = `${studio.characterId}-sar-turntable.webm`;
+			a.click();
+			URL.revokeObjectURL(url);
+		};
+		mr.start();
+		setTimeout(() => {
+			if (mr.state === 'recording') mr.stop();
+		}, 5000);
+	}
 
 	const PATTERNS = ['Starburst', 'Prism Grid', 'Cosmos Waves', 'Cracked Ice', 'Diagonal Foil', 'Diamond'];
 	const MATERIALS = ['SAR Quicksand', 'Acrylic Brick', 'Cracked Ice', 'Etched Foil', 'Matte Spot UV', 'Clean TCG'];
@@ -221,6 +303,7 @@
 	});
 
 	onMount(() => {
+		loadLibrary();
 		if (!canvasEl) return;
 		renderer = createSarRenderer(canvasEl, DEFAULT_LOOK);
 		void initTextures();
@@ -338,27 +421,61 @@
 			</div>
 		</div>
 
-		<div class="flex gap-1.5">
+		<div class="grid grid-cols-3 gap-1.5">
 			<button
 				type="button"
 				onclick={handleSnapshotPng}
-				class="flex flex-1 items-center justify-center gap-1 rounded-xl bg-violet-500 py-2 font-semibold text-white hover:bg-violet-400"
+				class="flex items-center justify-center gap-1 rounded-xl bg-violet-500 py-2 font-semibold text-white hover:bg-violet-400"
 			>
 				<Download class="h-3.5 w-3.5" /> PNG
 			</button>
 			<button
 				type="button"
-				onclick={handleExportSarJson}
-				class="flex flex-1 items-center justify-center gap-1 rounded-xl border border-violet-400/50 bg-violet-500/15 py-2 font-semibold text-violet-300 hover:bg-violet-500/25"
+				onclick={toggleRecordWebm}
+				class="flex items-center justify-center gap-1 rounded-xl py-2 font-semibold {recording
+					? 'bg-rose-500 text-white animate-pulse'
+					: 'border border-violet-400/50 bg-violet-500/15 text-violet-300 hover:bg-violet-500/25'}"
 			>
-				<Download class="h-3.5 w-3.5" /> .sarcard.json
+				<Video class="h-3.5 w-3.5" /> {recording ? 'Rec...' : 'WebM'}
+			</button>
+			<button
+				type="button"
+				onclick={handleExportSarJson}
+				class="flex items-center justify-center gap-1 rounded-xl border border-violet-400/50 bg-violet-500/15 py-2 font-semibold text-violet-300 hover:bg-violet-500/25"
+			>
+				<Download class="h-3.5 w-3.5" /> JSON
 			</button>
 		</div>
 
-		<label class="flex cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-dashed border-white/20 py-2 hover:bg-white/5">
-			<Upload class="h-3.5 w-3.5 text-violet-400" />
-			<span>Import .sarcard.json</span>
-			<input type="file" accept=".json,.sarcard.json" class="hidden" onchange={handleImportSarJson} />
-		</label>
+		<div class="flex gap-1.5">
+			<button
+				type="button"
+				onclick={saveToLibrary}
+				class="flex flex-1 items-center justify-center gap-1.5 rounded-xl border border-white/15 bg-white/5 py-2 hover:bg-white/10"
+			>
+				<Save class="h-3.5 w-3.5 text-sky-400" /> Save to Library
+			</button>
+			<label class="flex flex-1 cursor-pointer items-center justify-center gap-1.5 rounded-xl border border-dashed border-white/20 py-2 hover:bg-white/5">
+				<Upload class="h-3.5 w-3.5 text-violet-400" />
+				<span>Import JSON</span>
+				<input type="file" accept=".json,.sarcard.json" class="hidden" onchange={handleImportSarJson} />
+			</label>
+		</div>
+
+		{#if savedCards.length > 0}
+			<div class="space-y-1.5 border-t border-white/10 pt-2">
+				<div class="text-[11px] font-semibold uppercase opacity-60">Saved Library ({savedCards.length})</div>
+				{#each savedCards as card (card.id)}
+					<div class="flex items-center justify-between rounded-lg border border-white/10 bg-slate-900/60 px-2 py-1.5">
+						<button type="button" onclick={() => applySavedCard(card)} class="truncate text-left hover:text-violet-300">
+							{card.name}
+						</button>
+						<button type="button" onclick={() => deleteFromLibrary(card.id)} class="p-0.5 text-rose-400 hover:bg-rose-500/20 rounded">
+							<Trash2 class="h-3 w-3" />
+						</button>
+					</div>
+				{/each}
+			</div>
+		{/if}
 	</div>
 </div>

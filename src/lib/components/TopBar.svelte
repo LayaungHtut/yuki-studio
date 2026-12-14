@@ -6,9 +6,11 @@
 		MicOff,
 		Moon,
 		MousePointer2,
+		Music,
 		PanelRightClose,
 		PanelRightOpen,
 		Play,
+		PlusCircle,
 		RotateCcw,
 		Search,
 		SlidersHorizontal,
@@ -16,8 +18,26 @@
 		Sun,
 		Sparkles
 	} from 'lucide-svelte';
+	import { LOCALES, t } from '../i18n/translations';
 	import { studio, type StudioViewMode } from '../stores/studio.svelte';
 	import type { TrackingMode } from '../types/live2d';
+
+	let bgmAudio: HTMLAudioElement | null = null;
+	let bgmPlaying = $state(false);
+
+	function toggleBgm() {
+		if (!bgmAudio) {
+			bgmAudio = new Audio('/bgm/default.m4a');
+			bgmAudio.loop = true;
+			bgmAudio.volume = 0.35;
+		}
+		if (bgmPlaying) {
+			bgmAudio.pause();
+			bgmPlaying = false;
+		} else {
+			void bgmAudio.play().then(() => (bgmPlaying = true)).catch(() => {});
+		}
+	}
 
 	let pickerOpen = $state(false);
 	let search = $state('');
@@ -131,10 +151,10 @@
 				: 'border-slate-200 bg-slate-100'}"
 		>
 			{#each [
-				{ id: 'live2d', label: 'Studio' },
-				{ id: 'holo', label: 'Holo Card' },
-				{ id: 'sar', label: 'SAR 3D' },
-				{ id: 'pet', label: 'Pet' }
+				{ id: 'live2d', label: t(studio.locale, 'studio') },
+				{ id: 'holo', label: t(studio.locale, 'holo') },
+				{ id: 'sar', label: t(studio.locale, 'sar') },
+				{ id: 'pet', label: t(studio.locale, 'pet') }
 			] as vm (vm.id)}
 				<button
 					type="button"
@@ -213,7 +233,40 @@
 	</div>
 
 	<!-- Right: Quick Tools + Backend Status -->
-	<div class="flex items-center gap-1.5">
+	<div class="flex items-center gap-1">
+		<button
+			type="button"
+			title={t(studio.locale, 'creator')}
+			onclick={() => (studio.rigCreatorOpen = true)}
+			class="hidden items-center gap-1 rounded-lg border border-sky-500/30 bg-sky-500/10 px-2 py-1 text-[11px] font-medium text-sky-300 hover:bg-sky-500/20 lg:flex"
+		>
+			<PlusCircle class="h-3.5 w-3.5" />
+			<span>{t(studio.locale, 'creator')}</span>
+		</button>
+
+		<button
+			type="button"
+			title="Toggle Studio BGM"
+			onclick={toggleBgm}
+			class="rounded-lg p-1.5 transition {bgmPlaying
+				? 'bg-emerald-500/20 text-emerald-400'
+				: 'opacity-70 hover:bg-white/10 hover:opacity-100'}"
+		>
+			<Music class="h-4 w-4" />
+		</button>
+
+		<select
+			aria-label="Language"
+			bind:value={studio.locale}
+			class="rounded-lg border px-1.5 py-1 text-[11px] outline-none {studio.darkMode
+				? 'border-white/10 bg-slate-900 text-slate-200'
+				: 'border-slate-200 bg-slate-100 text-slate-800'}"
+		>
+			{#each LOCALES as loc (loc.id)}
+				<option value={loc.id}>{loc.short}</option>
+			{/each}
+		</select>
+
 		<button
 			type="button"
 			title="Command Palette (Ctrl+K)"

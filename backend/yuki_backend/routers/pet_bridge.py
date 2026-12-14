@@ -2,10 +2,13 @@
 
 from __future__ import annotations
 
+import subprocess
 import uuid
 from typing import Any
 
 from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
+
+from ..config import settings
 
 router = APIRouter(tags=["pet-bridge"])
 
@@ -60,6 +63,27 @@ async def post_pet_config(request: Request) -> dict[str, Any]:
     st = pet_hub.status()
     await pet_hub.broadcast({"type": "pet:status", "status": st})
     return {"ok": True, "status": st}
+
+
+@router.post("/api/pet/launch")
+async def post_pet_launch(request: Request) -> dict[str, Any]:
+    """Launch the Electron frameless always-on-top Desktop Pet overlay if Electron is installed."""
+    try:
+        body = await request.json()
+    except Exception:
+        body = {}
+    studio_url = str(body.get("url") or "http://127.0.0.1:5173/?pet=1")
+    pet_main = settings.project_root / "electron" / "pet-main.cjs"
+    electron_bin = settings.project_root / "node_modules" / ".bin" / "electron.cmd"
+    if not pet_main.is_file():
+        return {"ok": False, "error": "electron/pet-main.cjs not found"}
+    if not electron_bin.is_file():
+        return {
+            "ok": False,
+            "error": "Electron is not installed yet. Run `npm install -D electron koffi` to enable native desktop overlay, or use browser Pet mode (?pet=1).",
+        }
+    subprocess.Popen([str(electron_bin), str(pet_main), studio_url], cwd=str(settings.project_root))
+    return {"ok": True, "launched": True, "url": studio_url}
 
 
 @router.websocket("/ws/pet-bridge")

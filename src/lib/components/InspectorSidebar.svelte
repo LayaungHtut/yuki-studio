@@ -28,6 +28,8 @@
 	import CastTab from './CastTab.svelte';
 	import SpeechTab from './SpeechTab.svelte';
 	import ExtensionsTab from './ExtensionsTab.svelte';
+	import HeadDirectionPad from './HeadDirectionPad.svelte';
+	import LookPresetBar from './LookPresetBar.svelte';
 
 	let paramSearch = $state('');
 	let paramGroup = $state<ParamGroupId | 'all'>('all');
@@ -247,6 +249,9 @@
 					{/each}
 				</div>
 			</div>
+
+			<HeadDirectionPad />
+			<LookPresetBar />
 		{:else if studio.inspectorTab === 'params'}
 			<div class="space-y-2">
 				<input

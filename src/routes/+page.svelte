@@ -6,6 +6,8 @@
 	import TopBar from '#lib/components/TopBar.svelte';
 	import InspectorSidebar from '#lib/components/InspectorSidebar.svelte';
 	import CommandPalette from '#lib/components/CommandPalette.svelte';
+	import PluginWidgetDock from '#lib/components/PluginWidgetDock.svelte';
+	import RigCreatorModal from '#lib/components/RigCreatorModal.svelte';
 	import { studio } from '#lib/stores/studio.svelte.ts';
 	import { fetchGitHubPackage } from '#lib/packages/githubPackageRepo.ts';
 	import { registerRemoteCharacterPacks } from '#lib/characters/registry.ts';
@@ -111,9 +113,13 @@
 			{/if}
 
 			{#if studio.inspectorOpen && studio.viewMode === 'live2d'}
-				<InspectorSidebar />
+				<div class="fixed inset-x-0 bottom-0 z-30 h-[52vh] md:static md:h-full">
+					<InspectorSidebar />
+				</div>
 			{/if}
 		</main>
 	</div>
+	<PluginWidgetDock />
+	<RigCreatorModal />
 	<CommandPalette />
 {/if}

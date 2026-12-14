@@ -39,10 +39,25 @@ def _load_extra_packs() -> list[dict[str, Any]]:
     return packs
 
 
+def _load_custom_packs() -> list[dict[str, Any]]:
+    custom_dir = settings.exports_dir / "custom-rigs"
+    if not custom_dir.is_dir():
+        return []
+    out: list[dict[str, Any]] = []
+    for pack_file in sorted(custom_dir.glob("*/pack.json")):
+        try:
+            raw = json.loads(pack_file.read_text(encoding="utf-8"))
+            if isinstance(raw, dict):
+                out.append(raw)
+        except Exception:
+            continue
+    return out
+
+
 @router.get("/api/characters")
 async def list_characters() -> dict[str, Any]:
-    """Return discovered character packs (with langcore default + extra packs if available)."""
-    packs = _load_extra_packs()
+    """Return discovered character packs (with langcore default + extra packs + custom rigs)."""
+    packs = _load_extra_packs() + _load_custom_packs()
     return {
         "ok": True,
         "count": len(packs),

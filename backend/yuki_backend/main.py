@@ -8,7 +8,7 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from .config import settings
-from .routers import agent_driver, characters, export_pipeline, iphone_bridge, obs_bridge, pet_bridge, presence
+from .routers import agent_driver, characters, export_pipeline, iphone_bridge, obs_bridge, pet_bridge, presence, rig_creator
 
 
 @asynccontextmanager
@@ -40,6 +40,7 @@ app.include_router(presence.router)
 app.include_router(characters.router)
 app.include_router(export_pipeline.router)
 app.include_router(pet_bridge.router)
+app.include_router(rig_creator.router)
 
 
 @app.get("/api/health")

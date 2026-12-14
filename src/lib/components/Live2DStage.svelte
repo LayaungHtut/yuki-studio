@@ -4,6 +4,8 @@
 	import { Live2DPhysicsEngine } from '../engine/physics';
 	import { AudioLipSyncAnalyzer, WebcamFaceTracker } from '../engine/faceTracker';
 	import { IPhoneVtsTracker } from '../engine/iphoneTracker';
+	import { DeviceGyroTracker } from '../engine/gyroTracker';
+	import { AgentDriverEngine } from '../engine/agentDriver';
 	import { applyActorView, createSoloCast } from '../stage/cast';
 	import { findMd3Backdrop } from '../stage/md3Backdrops';
 	import GuestActorCanvas from './GuestActorCanvas.svelte';
@@ -23,7 +25,6 @@
 		paramsArrayChanged,
 		type ObsBridgeMessage
 	} from '../types/obsBridge';
-	import type { AgentDriverServerMessage } from '../types/agentDriver';
 	import { studio } from '../stores/studio.svelte';
 
 	let canvasEl: HTMLCanvasElement | null = null;
@@ -36,12 +37,14 @@
 	const webcamTracker = new WebcamFaceTracker();
 	const micAnalyzer = new AudioLipSyncAnalyzer();
 	const iphoneTracker = new IPhoneVtsTracker();
+	const gyroTracker = new DeviceGyroTracker();
 
 	let obsSocket: ObsBridgeSocket | null = null;
-	let agentWs: WebSocket | null = null;
-	let agentReconnectTimer: number | null = null;
+	let agentEngine: AgentDriverEngine | null = null;
 	let presenceTimer: number | null = null;
 	let rigAbort: AbortController | null = null;
+	let activePinchDist = 0;
+	let activePointers = new Map<number, { x: number; y: number }>();
 
 	let rafId = 0;
 	let lastTime = 0;
@@ -65,9 +68,6 @@
 	let lastObsSendAt = 0;
 	let obsMirroredParams: ParamValues | null = null;
 	let lastObsFrameReceivedAt = 0;
-
-	// Agent driver transient overrides
-	let agentParamOverrides: Partial<Record<ParamId, number>> | null = null;
 
 	// Webcam & Mic lifecycle flags
 	let webcamActive = $state(false);
@@ -154,110 +154,42 @@
 	}
 
 	function sendAgentCapabilities() {
-		if (!agentWs || agentWs.readyState !== WebSocket.OPEN) return;
-		const manifest = studio.manifest;
-		agentWs.send(
-			JSON.stringify({
-				type: 'capabilities',
-				capabilities: {
-					role: 'studio',
-					characterId: studio.characterId,
-					availableCharacters: studio.packs.map((p) => p.id),
-					expressions: EXPRESSION_PRESETS.map((e) => e.id),
-					props: (manifest?.parts ?? [])
-						.filter((p) => p.group === 'accessory')
-						.map((p) => ({
-							id: p.id,
-							label: p.name,
-							labelZh: p.nameZh,
-							visible: studio.partStates[p.id]?.visible ?? p.visible
-						})),
-					canRecord: false,
-					paused: false
-				}
-			})
-		);
+		agentEngine?.notifyCapabilitiesChanged();
 	}
 
 	function connectAgentDriver() {
 		if (typeof window === 'undefined' || studio.isObsMode) return;
 		const proto = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-		const url = `${proto}//${window.location.host}/ws/agent-driver?role=studio`;
-		try {
-			const ws = new WebSocket(url);
-			agentWs = ws;
-			ws.addEventListener('open', () => {
-				sendAgentCapabilities();
-			});
-			ws.addEventListener('message', (evt) => {
-				try {
-					const msg = JSON.parse(String(evt.data)) as AgentDriverServerMessage;
-					if (msg.type === 'state') {
-						if (msg.payload.characterId) studio.selectCharacter(msg.payload.characterId);
-						if (msg.payload.expression) studio.applyExpression(msg.payload.expression);
-						if (msg.payload.props) {
-							for (const [k, v] of Object.entries(msg.payload.props)) {
-								studio.setPartVisible(k, Boolean(v));
-							}
-						}
-						if (msg.payload.params === null) {
-							agentParamOverrides = null;
-						} else if (msg.payload.params) {
-							agentParamOverrides = { ...(agentParamOverrides ?? {}), ...msg.payload.params };
-						}
-						ws.send(
-							JSON.stringify({
-								type: 'event',
-								event: 'state',
-								requestId: msg.requestId,
-								state: msg.payload.state ?? 'idle',
-								ts: Date.now()
-							})
-						);
-					} else if (msg.type === 'perform') {
-						const p = msg.payload;
-						if (p.characterId) studio.selectCharacter(p.characterId);
-						if (p.expression) studio.applyExpression(p.expression);
-						if (p.props) {
-							for (const [k, v] of Object.entries(p.props)) {
-								studio.setPartVisible(k, Boolean(v));
-							}
-						}
-						if (p.keyframes && p.keyframes.length > 0) {
-							const lastKf = p.keyframes[p.keyframes.length - 1];
-							agentParamOverrides = { ...(agentParamOverrides ?? {}), ...lastKf.params };
-						}
-						ws.send(
-							JSON.stringify({
-								type: 'event',
-								event: 'done',
-								requestId: msg.requestId,
-								ts: Date.now()
-							})
-						);
-					} else if (msg.type === 'interrupt') {
-						agentParamOverrides = null;
-						if (msg.resetState) studio.applyExpression('default');
-						ws.send(
-							JSON.stringify({
-								type: 'event',
-								event: 'interrupted',
-								requestId: msg.requestId,
-								ts: Date.now()
-							})
-						);
-					}
-				} catch {
-					// Ignore malformed agent messages
+		const role = studio.viewMode === 'pet' ? 'pet' : 'studio';
+		const url = `${proto}//${window.location.host}/ws/agent-driver?role=${role}`;
+		agentEngine = new AgentDriverEngine({
+			role,
+			getCanvas: () => canvasEl,
+			getCapabilities: () => ({
+				role,
+				characterId: studio.characterId,
+				availableCharacters: studio.packs.map((p) => p.id),
+				expressions: EXPRESSION_PRESETS.map((e) => e.id),
+				props: (studio.manifest?.parts ?? [])
+					.filter((p) => p.group === 'accessory')
+					.map((p) => ({
+						id: p.id,
+						label: p.name,
+						labelZh: p.nameZh,
+						visible: studio.partStates[p.id]?.visible ?? p.visible
+					})),
+				canRecord: typeof MediaRecorder !== 'undefined',
+				paused: false
+			}),
+			onCharacter: (cid) => studio.selectCharacter(cid),
+			onExpression: (eid) => studio.applyExpression(eid),
+			onProps: (props) => {
+				for (const [k, v] of Object.entries(props)) {
+					studio.setPartVisible(k, Boolean(v));
 				}
-			});
-			ws.addEventListener('close', () => {
-				if (agentWs === ws) agentWs = null;
-				agentReconnectTimer = window.setTimeout(connectAgentDriver, 3000);
-			});
-		} catch {
-			// Ignore if backend unavailable
-		}
+			}
+		});
+		agentEngine.connect(url);
 	}
 
 	function handleObsMessage(msg: ObsBridgeMessage) {
@@ -363,6 +295,12 @@
 				working.ParamEyeBallY = Math.sin(demoClock * 0.78 + 0.9) * 0.45;
 				working.ParamBodyAngleX = Math.sin(demoClock * 1.15 - 0.25) * 6;
 				working.ParamBodyAngleZ = Math.cos(demoClock * 0.92 - 0.2) * 3.5;
+			} else if (mode === 'gyro') {
+				if (!gyroTracker.isRunning()) {
+					void gyroTracker.start();
+				}
+				const g = gyroTracker.step(dt, studio.trackingConfig.headSensitivity);
+				Object.assign(working, g.params);
 			} else if (mode === 'webcam') {
 				if (studio.trackingSource === 'iphone') {
 					const { params, telemetry } = iphoneTracker.step(studio.trackingConfig);
@@ -395,12 +333,8 @@
 				}
 			}
 
-			if (agentParamOverrides) {
-				for (const [k, v] of Object.entries(agentParamOverrides)) {
-					if (typeof v === 'number') {
-						working[k as ParamId] = v;
-					}
-				}
+			if (agentEngine?.sample(working, dt)) {
+				if (agentEngine.isControllingEyes()) allowAutoBlink = false;
 			}
 
 			finalParams = physics.update(dt, working, studio.physicsConfig, allowAutoBlink);
@@ -438,6 +372,20 @@
 
 	function handlePointerMove(e: PointerEvent) {
 		if (!containerEl) return;
+		if (activePointers.has(e.pointerId)) {
+			activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+		}
+		if (activePointers.size === 2) {
+			const pts = Array.from(activePointers.values());
+			const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+			if (activePinchDist > 0 && dist > 0) {
+				const scale = dist / activePinchDist;
+				const nextZoom = Math.max(0.35, Math.min(3.5, studio.renderOptions.zoom * scale));
+				studio.renderOptions = { ...studio.renderOptions, zoom: nextZoom };
+			}
+			activePinchDist = dist;
+			return;
+		}
 		const rect = containerEl.getBoundingClientRect();
 		if (isDragging) {
 			const dx = ((e.clientX - dragStartX) / Math.max(1, rect.width)) * 2;
@@ -456,6 +404,13 @@
 	}
 
 	function handlePointerDown(e: PointerEvent) {
+		activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+		if (activePointers.size === 2) {
+			const pts = Array.from(activePointers.values());
+			activePinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+			isDragging = false;
+			return;
+		}
 		if (e.button === 1 || e.button === 0) {
 			isDragging = true;
 			dragStartX = e.clientX;
@@ -465,7 +420,9 @@
 		}
 	}
 
-	function handlePointerUp() {
+	function handlePointerUp(e?: PointerEvent) {
+		if (e) activePointers.delete(e.pointerId);
+		if (activePointers.size < 2) activePinchDist = 0;
 		isDragging = false;
 	}
 
@@ -501,6 +458,7 @@
 		if (studio.calibrateTick > 0) {
 			webcamTracker.calibrateNeutral();
 			iphoneTracker.calibrateNeutral();
+			gyroTracker.calibrateNeutral();
 		}
 	});
 
@@ -573,10 +531,11 @@
 		rigAbort?.abort();
 		webcamTracker.stop();
 		micAnalyzer.stop();
+		gyroTracker.stop();
 		iphoneTracker.unsubscribe();
 		obsSocket?.dispose();
-		if (agentReconnectTimer !== null) clearTimeout(agentReconnectTimer);
-		agentWs?.close();
+		agentEngine?.dispose();
+		agentEngine = null;
 		if (presenceTimer !== null) clearInterval(presenceTimer);
 		renderer?.dispose();
 		renderer = null;
@@ -630,6 +589,16 @@
 	{/each}
 
 	<canvas bind:this={canvasEl} class="relative z-10 h-full w-full block cursor-grab active:cursor-grabbing"></canvas>
+
+	<!-- Custom Worn Accessories Overlay (follows head angle) -->
+	{#each studio.wornAccessories as acc (acc.key)}
+		<img
+			src={acc.src}
+			alt={acc.name}
+			class="pointer-events-none absolute z-20 origin-center select-none"
+			style="left: {50 + acc.placement.x * 20 + (studio.liveParams.ParamAngleX / 30) * 6}%; top: {30 + acc.placement.y * 20 - (studio.liveParams.ParamAngleY / 30) * 5}%; width: {90 * acc.placement.size * studio.renderOptions.zoom}px; transform: translate(-50%, -50%) rotate({studio.liveParams.ParamAngleZ * 0.7}deg);"
+		/>
+	{/each}
 
 	<!-- Hidden video element for MediaPipe webcam capture -->
 	<video bind:this={videoEl} class="hidden" playsinline muted></video>

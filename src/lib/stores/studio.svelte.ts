@@ -108,6 +108,7 @@ export class StudioState {
 	viewMode = $state<StudioViewMode>('live2d');
 	isObsMode = $state(false);
 	commandPaletteOpen = $state(false);
+	rigCreatorOpen = $state(false);
 
 	// Reference to live WebGL2 canvas for Holo Card / SAR Card live texture streaming
 	liveCanvasEl = $state<HTMLCanvasElement | null>(null);
