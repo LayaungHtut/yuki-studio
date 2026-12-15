@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import uuid
 from typing import Any
+from urllib.parse import parse_qs, urlparse
 
 from fastapi import APIRouter, Request, WebSocket, WebSocketDisconnect
 
@@ -72,9 +74,15 @@ async def post_pet_launch(request: Request) -> dict[str, Any]:
         body = await request.json()
     except Exception:
         body = {}
-    studio_url = str(body.get("url") or "http://127.0.0.1:5173/?pet=1")
+    studio_url = str(body.get("url") or "http://127.0.0.1:5173/?mode=pet&pet=1")
+    parsed = urlparse(studio_url)
+    origin = f"{parsed.scheme}://{parsed.netloc}" if parsed.scheme and parsed.netloc else "http://127.0.0.1:5173"
+    query = parse_qs(parsed.query)
+    char_id = str(body.get("characterId") or (query.get("char", ["langcore"])[0]) or "langcore")
+
     pet_main = settings.project_root / "electron" / "pet-main.cjs"
-    electron_bin = settings.project_root / "node_modules" / ".bin" / "electron.cmd"
+    bin_name = "electron.cmd" if os.name == "nt" else "electron"
+    electron_bin = settings.project_root / "node_modules" / ".bin" / bin_name
     if not pet_main.is_file():
         return {"ok": False, "error": "electron/pet-main.cjs not found"}
     if not electron_bin.is_file():
@@ -82,8 +90,17 @@ async def post_pet_launch(request: Request) -> dict[str, Any]:
             "ok": False,
             "error": "Electron is not installed yet. Run `npm install -D electron koffi` to enable native desktop overlay, or use browser Pet mode (?pet=1).",
         }
-    subprocess.Popen([str(electron_bin), str(pet_main), studio_url], cwd=str(settings.project_root))
-    return {"ok": True, "launched": True, "url": studio_url}
+    subprocess.Popen(
+        [
+            str(electron_bin),
+            str(pet_main),
+            f"--url={studio_url}",
+            f"--origin={origin}",
+            f"--character={char_id}",
+        ],
+        cwd=str(settings.project_root),
+    )
+    return {"ok": True, "launched": True, "url": studio_url, "origin": origin, "characterId": char_id}
 
 
 @router.websocket("/ws/pet-bridge")

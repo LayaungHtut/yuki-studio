@@ -2,6 +2,7 @@
 	import { ExternalLink, Package, Plus, Sparkles, Trash2, Upload } from 'lucide-svelte';
 	import { fetchGitHubPackage } from '../packages/githubPackageRepo';
 	import { registerRemoteCharacterPacks, unregisterRemoteCharacterPacks } from '../characters/registry';
+	import { clearRepoPluginStorage } from '../plugins/pluginSandboxBridge';
 	import type { ParamId } from '../types/live2d';
 	import { studio } from '../stores/studio.svelte';
 
@@ -34,6 +35,9 @@
 
 	function removePackage(repoSpec: string) {
 		unregisterRemoteCharacterPacks(repoSpec);
+		if (typeof window !== 'undefined') {
+			clearRepoPluginStorage(() => window.localStorage, repoSpec);
+		}
 		studio.loadedPackages = studio.loadedPackages.filter((p) => p.repo.spec !== repoSpec);
 	}
 
@@ -46,24 +50,36 @@
 	}
 
 	function handleUploadAccessory(e: Event) {
-		const file = (e.currentTarget as HTMLInputElement).files?.[0];
+		const input = e.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
 		if (!file) return;
 		const url = URL.createObjectURL(file);
 		const key = Date.now().toString(16).slice(-8);
-		studio.wornAccessories = [
-			...studio.wornAccessories,
-			{
-				key,
-				libraryId: null,
-				name: file.name.replace(/\.[^.]+$/, ''),
-				anchor: 'head',
-				placement: { x: 0, y: -0.35, size: 2.0 },
-				src: url,
-				width: 512,
-				height: 512
-			}
-		];
-		(e.currentTarget as HTMLInputElement).value = '';
+		const img = new Image();
+		img.onload = () => {
+			studio.wornAccessories = [
+				...studio.wornAccessories,
+				{
+					key,
+					libraryId: null,
+					name: file.name.replace(/\.[^.]+$/, ''),
+					anchor: 'head',
+					placement: { x: 0, y: 0, size: 2.0 },
+					src: url,
+					width: img.naturalWidth || 512,
+					height: img.naturalHeight || 512
+				}
+			];
+		};
+		img.onerror = () => URL.revokeObjectURL(url);
+		img.src = url;
+		input.value = '';
+	}
+
+	function updateAccessoryAnchor(key: string, anchor: 'head' | 'body' | 'float') {
+		studio.wornAccessories = studio.wornAccessories.map((a) =>
+			a.key === key ? { ...a, anchor } : a
+		);
 	}
 
 	function updateAccessoryPlacement(key: string, patch: Partial<{ x: number; y: number; size: number }>) {
@@ -93,11 +109,22 @@
 
 		{#each studio.wornAccessories as acc (acc.key)}
 			<div class="rounded-xl border border-white/10 bg-slate-900/60 p-2 space-y-1.5">
-				<div class="flex items-center justify-between">
+				<div class="flex items-center justify-between gap-2">
 					<span class="truncate font-medium">{acc.name}</span>
-					<button type="button" onclick={() => removeAccessory(acc.key)} class="p-1 text-rose-400">
-						<Trash2 class="h-3.5 w-3.5" />
-					</button>
+					<div class="flex items-center gap-1">
+						<select
+							value={acc.anchor}
+							onchange={(e) => updateAccessoryAnchor(acc.key, (e.currentTarget as HTMLSelectElement).value as 'head' | 'body' | 'float')}
+							class="rounded border border-white/10 bg-slate-950 px-1 py-0.5 text-[10px]"
+						>
+							<option value="head">Head</option>
+							<option value="body">Body</option>
+							<option value="float">Float</option>
+						</select>
+						<button type="button" onclick={() => removeAccessory(acc.key)} class="p-1 text-rose-400">
+							<Trash2 class="h-3.5 w-3.5" />
+						</button>
+					</div>
 				</div>
 				<div class="grid grid-cols-3 gap-1.5 text-[10px]">
 					<label>

@@ -11,6 +11,16 @@
 		type SarEffect,
 		type SarItem
 	} from '../sarCard/sarPresets';
+	import {
+		applySarLostPointerCapture,
+		applySarPointerCancel,
+		applySarPointerDown,
+		applySarPointerLeave,
+		applySarPointerMove,
+		applySarPointerUp,
+		createSarPointerState
+	} from '../sarCard/sarCardInteraction';
+	import { renderPlateMask } from '../sarCard/sarLayers';
 	import { studio } from '../stores/studio.svelte';
 
 	let canvasEl: HTMLCanvasElement | null = null;
@@ -21,9 +31,20 @@
 	let title = $state(DEFAULT_FACE.title);
 	let rarity = $state(DEFAULT_FACE.rarity);
 	let autoAngle = $state(14);
-	let pointerYaw = 0;
-	let pointerPitch = 0;
-	let pointerInside = false;
+	let useLiveRig = $state(true);
+	let customBgImg = $state<HTMLImageElement | null>(null);
+	let customCharImg = $state<HTMLImageElement | null>(null);
+	let poseImg: HTMLImageElement | null = null;
+
+	const pointer = createSarPointerState();
+	let targetYaw = 0;
+	let targetPitch = 0;
+	let curYaw = 0;
+	let curPitch = 0;
+	let pullX = 0;
+	let pullY = 0;
+	let mapCanvas: HTMLCanvasElement | null = null;
+	let plateMaskCanvas: HTMLCanvasElement | null = null;
 
 	const LIBRARY_KEY = 'yuki-sar-library-v1';
 	let savedCards = $state<SarItem[]>([]);
@@ -191,60 +212,128 @@
 		});
 	}
 
+	function buildDepthAndSpecMaps(src: CanvasImageSource | null) {
+		if (!renderer) return;
+		const mw = 300;
+		const mh = 375;
+		if (!mapCanvas) mapCanvas = makeBlankCanvas(mw, mh);
+		const ctx = mapCanvas.getContext('2d', { willReadFrequently: true })!;
+		ctx.clearRect(0, 0, mw, mh);
+		if (src) {
+			ctx.filter = 'blur(4px)';
+			ctx.drawImage(src, 0, 0, mw, mh);
+			ctx.filter = 'none';
+		}
+		if (!plateMaskCanvas) plateMaskCanvas = makeBlankCanvas(600, 750);
+		const pctx = plateMaskCanvas.getContext('2d', { willReadFrequently: true })!;
+		const plateA = renderPlateMask(pctx, null, title || studio.currentPack.i18n.en.name, rarity || 'SSR');
+
+		const imgData = ctx.getImageData(0, 0, mw, mh);
+		const d = imgData.data;
+		for (let y = 0; y < mh; y++) {
+			for (let x = 0; x < mw; x++) {
+				const idx = (y * mw + x) * 4;
+				const a = d[idx + 3] / 255;
+				const px = Math.min(599, x * 2);
+				const py = Math.min(749, y * 2);
+				const plateAlpha = plateA[(py * 600 + px) * 4 + 3] ?? 0;
+				d[idx] = Math.round(Math.min(255, Math.pow(a, 0.7) * 210));
+				d[idx + 1] = Math.round(a * (255 - plateAlpha));
+				d[idx + 2] = 255;
+				d[idx + 3] = Math.round(a * 255);
+			}
+		}
+		ctx.putImageData(imgData, 0, 0);
+		renderer.upload('u_map', mapCanvas);
+	}
+
 	async function initTextures() {
 		if (!renderer) return;
 		const city = await loadImg('/sar-card/city.png');
-		const pose = await loadImg('/sar-card/pose.png');
+		poseImg = await loadImg('/sar-card/pose.png');
 
-		const bg = city ?? makeBlankCanvas(640, 896, '#0f172a');
+		const bg = customBgImg ?? city ?? makeBlankCanvas(640, 896, '#0f172a');
 		renderer.upload('u_bg', bg);
 
-		if (pose) {
-			renderer.upload('u_mid', pose);
-		} else if (studio.liveCanvasEl) {
-			renderer.upload('u_mid', studio.liveCanvasEl);
-		} else {
-			renderer.upload('u_mid', makeBlankCanvas(640, 896));
-		}
+		const mid: CanvasImageSource = customCharImg
+			? customCharImg
+			: !useLiveRig && poseImg
+				? poseImg
+				: studio.liveCanvasEl ?? poseImg ?? makeBlankCanvas(640, 896);
+		renderer.upload('u_mid', mid);
 
 		renderer.upload('u_fg', buildFrameCanvas());
-		renderer.upload('u_map', makeBlankCanvas(256, 358, '#808080'));
-		renderer.upload('u_spec', makeBlankCanvas(256, 358, '#ffffff'));
+		buildDepthAndSpecMaps(mid);
+		renderer.upload('u_spec', makeBlankCanvas(256, 358, '#d8e8ff'));
 	}
+
+	let mapFrameCounter = 0;
 
 	function tick(now: number) {
 		rafId = requestAnimationFrame(tick);
 		if (!renderer) return;
 		const t = now * 0.001;
 		const rad = (autoAngle * Math.PI) / 180;
-		const yaw = pointerInside ? pointerYaw : Math.sin(t * 0.9) * rad;
-		const pitch = pointerInside ? pointerPitch : Math.cos(t * 0.65) * (rad * 0.65);
+		const desiredYaw = pointer.hovering || pointer.dragging ? targetYaw : Math.sin(t * 0.9) * rad;
+		const desiredPitch = pointer.hovering || pointer.dragging ? targetPitch : Math.cos(t * 0.65) * (rad * 0.65);
 
-		if (studio.liveCanvasEl) {
+		curYaw += (desiredYaw - curYaw) * 0.14;
+		curPitch += (desiredPitch - curPitch) * 0.14;
+		pullX += ((pointer.dragging ? targetYaw * 0.35 : 0) - pullX) * 0.15;
+		pullY += ((pointer.dragging ? targetPitch * 0.35 : 0) - pullY) * 0.15;
+
+		if (useLiveRig && !customCharImg && studio.liveCanvasEl) {
 			renderer.upload('u_mid', studio.liveCanvasEl);
+			mapFrameCounter = (mapFrameCounter + 1) % 6;
+			if (mapFrameCounter === 0) {
+				buildDepthAndSpecMaps(studio.liveCanvasEl);
+			}
 		}
+
+		const tapPulse = Math.max(0, 1 - (t - pointer.pressed) * 2.2);
 
 		renderer.draw({
 			time: t,
-			yaw,
-			pitch,
-			pull: 0,
-			pullX: 0,
-			pullY: 0,
-			scale: 1,
+			yaw: curYaw,
+			pitch: curPitch,
+			pull: pointer.dragging ? 1 : tapPulse * 0.5,
+			pullX,
+			pullY,
+			scale: 1 + tapPulse * 0.03,
 			pattern: sarEffect.pattern,
 			material: sarEffect.material,
 			bgMode: 0,
 			holo: sarEffect.holo / 100,
 			glass: sarEffect.glass / 100,
 			sand: sarEffect.sand / 100,
-			glint: 1.0,
+			glint: 1.0 + tapPulse * 0.4,
 			depth: sarEffect.depth / 100,
 			face: [0.5, 0.35, 0.25, 0.25],
 			arm: [0, 0],
 			lighting: sarEffect.lighting,
 			motif: sarEffect.motif
 		});
+	}
+
+	function handleUploadCustomArt(e: Event, kind: 'bg' | 'char') {
+		const input = e.currentTarget as HTMLInputElement;
+		const file = input.files?.[0];
+		if (!file) return;
+		const url = URL.createObjectURL(file);
+		const img = new Image();
+		img.onload = () => {
+			if (kind === 'bg') {
+				customBgImg = img;
+				renderer?.upload('u_bg', img);
+			} else {
+				customCharImg = img;
+				useLiveRig = false;
+				renderer?.upload('u_mid', img);
+				buildDepthAndSpecMaps(img);
+			}
+		};
+		img.src = url;
+		input.value = '';
 	}
 
 	function handleExportSarJson() {
@@ -319,18 +408,28 @@
 
 <div class="flex h-full w-full flex-col lg:flex-row bg-slate-950 text-slate-100">
 	<div
-		class="relative flex flex-1 items-center justify-center overflow-hidden p-4"
+		class="relative flex flex-1 items-center justify-center overflow-hidden p-4 touch-none"
 		role="region"
 		aria-label="SAR 3D Foil Card Stage"
+		onpointerdown={(e) => {
+			if (applySarPointerDown(pointer, e.pointerId, e.clientX, e.clientY, performance.now(), e.pointerType, e.button)) {
+				(e.currentTarget as HTMLElement).setPointerCapture(e.pointerId);
+			}
+		}}
 		onpointermove={(e) => {
+			if (!applySarPointerMove(pointer, e.pointerId, e.pointerType)) return;
 			const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
 			const nx = ((e.clientX - rect.left) / Math.max(1, rect.width)) * 2 - 1;
 			const ny = ((e.clientY - rect.top) / Math.max(1, rect.height)) * 2 - 1;
-			pointerInside = true;
-			pointerYaw = nx * 0.42;
-			pointerPitch = -ny * 0.32;
+			targetYaw = nx * 0.45;
+			targetPitch = -ny * 0.34;
 		}}
-		onpointerleave={() => (pointerInside = false)}
+		onpointerup={(e) => {
+			applySarPointerUp(pointer, e.pointerId, e.pointerType, e.clientX, e.clientY, performance.now());
+		}}
+		onpointercancel={(e) => applySarPointerCancel(pointer, e.pointerId)}
+		onlostpointercapture={(e) => applySarLostPointerCapture(pointer, e.pointerId)}
+		onpointerleave={() => applySarPointerLeave(pointer)}
 	>
 		<canvas
 			bind:this={canvasEl}
@@ -349,6 +448,49 @@
 		<div class="grid grid-cols-3 gap-1.5">
 			<input type="text" bind:value={title} placeholder="Card Title" class="col-span-2 rounded-lg border border-white/10 bg-slate-900 px-2.5 py-1.5" />
 			<input type="text" bind:value={rarity} placeholder="SSR" class="rounded-lg border border-white/10 bg-slate-900 px-2 py-1.5 text-center font-bold" />
+		</div>
+
+		<div class="grid grid-cols-2 gap-1.5">
+			<button
+				type="button"
+				onclick={() => {
+					useLiveRig = true;
+					customCharImg = null;
+				}}
+				class="rounded-lg border py-1.5 font-medium {useLiveRig && !customCharImg
+					? 'border-violet-400 bg-violet-500/20 text-violet-300'
+					: 'border-white/10 bg-slate-900/60'}"
+			>
+				Live Rig
+			</button>
+			<button
+				type="button"
+				onclick={() => {
+					useLiveRig = false;
+					if (poseImg && renderer) {
+						renderer.upload('u_mid', poseImg);
+						buildDepthAndSpecMaps(poseImg);
+					}
+				}}
+				class="rounded-lg border py-1.5 font-medium {!useLiveRig && !customCharImg
+					? 'border-violet-400 bg-violet-500/20 text-violet-300'
+					: 'border-white/10 bg-slate-900/60'}"
+			>
+				Pose Art
+			</button>
+		</div>
+
+		<div class="grid grid-cols-2 gap-1.5">
+			<label class="flex cursor-pointer items-center justify-center gap-1 rounded-lg border border-dashed border-white/20 py-1.5 hover:bg-white/5">
+				<Upload class="h-3 w-3 text-violet-400" />
+				<span>Custom BG</span>
+				<input type="file" accept="image/*" class="hidden" onchange={(e) => handleUploadCustomArt(e, 'bg')} />
+			</label>
+			<label class="flex cursor-pointer items-center justify-center gap-1 rounded-lg border border-dashed border-white/20 py-1.5 hover:bg-white/5">
+				<Upload class="h-3 w-3 text-violet-400" />
+				<span>Custom Char</span>
+				<input type="file" accept="image/*" class="hidden" onchange={(e) => handleUploadCustomArt(e, 'char')} />
+			</label>
 		</div>
 
 		<div>

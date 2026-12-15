@@ -145,7 +145,17 @@ def build_psd_bytes(canvas_w: int, canvas_h: int, layers: list[tuple[str, int, i
     composite = Image.new("RGBA", (canvas_w, canvas_h), (0, 0, 0, 0))
     for _name, x, y, img in layers:
         rgba = img.convert("RGBA")
-        composite.alpha_composite(rgba, dest=(max(0, x), max(0, y)))
+        lw, lh = rgba.size
+        src_x0 = max(0, -x)
+        src_y0 = max(0, -y)
+        dst_x0 = max(0, x)
+        dst_y0 = max(0, y)
+        copy_w = min(lw - src_x0, canvas_w - dst_x0)
+        copy_h = min(lh - src_y0, canvas_h - dst_y0)
+        if copy_w <= 0 or copy_h <= 0:
+            continue
+        cropped = rgba.crop((src_x0, src_y0, src_x0 + copy_w, src_y0 + copy_h))
+        composite.alpha_composite(cropped, dest=(dst_x0, dst_y0))
     cr, cg, cb, ca = composite.split()
     out.write(struct.pack(">H", 0))  # Compression: Raw
     out.write(cr.tobytes())

@@ -6,12 +6,19 @@
 	import { IPhoneVtsTracker } from '../engine/iphoneTracker';
 	import { DeviceGyroTracker } from '../engine/gyroTracker';
 	import { AgentDriverEngine } from '../engine/agentDriver';
-	import { applyActorView, createSoloCast } from '../stage/cast';
+	import { applyActorView } from '../stage/cast';
 	import { findMd3Backdrop } from '../stage/md3Backdrops';
 	import GuestActorCanvas from './GuestActorCanvas.svelte';
 	import { parseRigManifest } from '../characters/parseRig';
+	import type { ParsedRigManifest } from '../characters/types';
+	import {
+		accessoryPartGeometry,
+		accessoryPartId,
+		augmentRigManifest
+	} from '../accessories/userAccessories';
 	import { ObsBridgeSocket, probeObsBridge } from '../bridge/obsBridgeClient';
 	import { getOrCreatePresenceId } from '../bridge/presenceId';
+	import type { PetElectronAPI } from '../types/petBridge';
 	import {
 		createDefaultParams,
 		EXPRESSION_PRESETS,
@@ -44,6 +51,12 @@
 	let oscEventSource: EventSource | null = null;
 	let presenceTimer: number | null = null;
 	let rigAbort: AbortController | null = null;
+	let baseManifest: ParsedRigManifest | null = null;
+	let loadedAccessorySignature = '';
+	let petCursorUnsub: (() => void) | null = null;
+	let petActionUnsub: (() => void) | null = null;
+	let petLocked = false;
+	let petDragging = false;
 	let activePinchDist = 0;
 	let activePointers = new Map<number, { x: number; y: number }>();
 
@@ -100,6 +113,24 @@
 		}
 	}
 
+	function getPetApi(): PetElectronAPI | undefined {
+		return typeof window !== 'undefined' ? window.petAPI : undefined;
+	}
+
+	function computeAccessorySignature(): string {
+		return studio.wornAccessories.map((a) => `${a.key}:${a.anchor}:${a.src}`).join('|');
+	}
+
+	async function applyAugmentedRig(base: ParsedRigManifest, signal?: AbortSignal) {
+		if (!renderer) return;
+		const augmented = augmentRigManifest(base, studio.wornAccessories);
+		loadedAccessorySignature = computeAccessorySignature();
+		await renderer.loadRig(augmented, studio.currentPack.render, signal);
+		if (signal?.aborted) return;
+		studio.manifest = augmented;
+		studio.syncPartStatesFromManifest(augmented);
+	}
+
 	async function loadActiveCharacter() {
 		if (!renderer) return;
 		const pack = studio.currentPack;
@@ -115,12 +146,11 @@
 			const raw = await res.json();
 			if (controller.signal.aborted) return;
 
-			const manifest = parseRigManifest(raw, pack.id, { assetBaseUrl: pack.assetBase });
-			await renderer.loadRig(manifest, pack.render, controller.signal);
+			const parsed = parseRigManifest(raw, pack.id, { assetBaseUrl: pack.assetBase });
+			baseManifest = parsed;
+			await applyAugmentedRig(parsed, controller.signal);
 			if (controller.signal.aborted) return;
 
-			studio.manifest = manifest;
-			studio.syncPartStatesFromManifest(manifest);
 			physics.reset();
 			sendObsStateSync();
 			sendAgentCapabilities();
@@ -142,8 +172,8 @@
 			partStates: studio.partStates,
 			physicsConfig: { ...studio.physicsConfig },
 			trackingConfig: { ...studio.trackingConfig },
-			stageCast: createSoloCast(),
-			wornAccessories: [],
+			stageCast: studio.stageCast,
+			wornAccessories: studio.wornAccessories,
 			head9AxisEnabled: studio.renderOptions.head9AxisEnabled,
 			view: {
 				zoom: studio.renderOptions.zoom,
@@ -202,6 +232,12 @@
 			}
 			if (msg.state.partStates) {
 				studio.partStates = msg.state.partStates;
+			}
+			if (msg.state.stageCast) {
+				studio.stageCast = msg.state.stageCast;
+			}
+			if (Array.isArray(msg.state.wornAccessories)) {
+				studio.wornAccessories = msg.state.wornAccessories;
 			}
 			if (msg.state.view) {
 				studio.renderOptions = {
@@ -388,6 +424,10 @@
 	}
 
 	function handlePointerMove(e: PointerEvent) {
+		if (studio.viewMode === 'pet' && petDragging) {
+			getPetApi()?.dragMove();
+			return;
+		}
 		if (!containerEl) return;
 		if (activePointers.has(e.pointerId)) {
 			activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
@@ -421,6 +461,12 @@
 	}
 
 	function handlePointerDown(e: PointerEvent) {
+		const petApi = studio.viewMode === 'pet' ? getPetApi() : undefined;
+		if (petApi && e.button === 0 && !petLocked) {
+			petDragging = true;
+			petApi.startDrag();
+			return;
+		}
 		activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
 		if (activePointers.size === 2) {
 			const pts = Array.from(activePointers.values());
@@ -438,6 +484,10 @@
 	}
 
 	function handlePointerUp(e?: PointerEvent) {
+		if (petDragging) {
+			petDragging = false;
+			getPetApi()?.endDrag();
+		}
 		if (e) activePointers.delete(e.pointerId);
 		if (activePointers.size < 2) activePinchDist = 0;
 		isDragging = false;
@@ -445,9 +495,22 @@
 
 	function handleWheel(e: WheelEvent) {
 		e.preventDefault();
+		const petApi = studio.viewMode === 'pet' ? getPetApi() : undefined;
+		if (petApi) {
+			petApi.wheelZoom(e.deltaY);
+			return;
+		}
 		const factor = e.deltaY < 0 ? 1.08 : 0.92;
 		const nextZoom = Math.max(0.35, Math.min(3.5, studio.renderOptions.zoom * factor));
 		studio.renderOptions = { ...studio.renderOptions, zoom: nextZoom };
+	}
+
+	function handleContextMenu(e: MouseEvent) {
+		const petApi = studio.viewMode === 'pet' ? getPetApi() : undefined;
+		if (petApi) {
+			e.preventDefault();
+			petApi.showContextMenu();
+		}
 	}
 
 	// React to character switches
@@ -477,6 +540,45 @@
 				renderer.updatePartGeometry(p.id, p.bounds, p.pivot);
 			}
 		}
+	});
+
+	// React to worn accessories: reload WebGL2 rig when items/anchors change, or update geometry live on placement drag
+	$effect(() => {
+		const worn = studio.wornAccessories;
+		const sig = computeAccessorySignature();
+		if (!renderer || !baseManifest) return;
+		if (sig !== loadedAccessorySignature) {
+			void applyAugmentedRig(baseManifest);
+			sendObsStateSync();
+		} else {
+			for (const acc of worn) {
+				const { bounds, pivot } = accessoryPartGeometry(baseManifest, acc);
+				renderer.updatePartGeometry(accessoryPartId(acc.anchor, acc.key), bounds, pivot);
+			}
+		}
+	});
+
+	// Sync multi-character cast changes to OBS mirror
+	$effect(() => {
+		const _cast = studio.stageCast;
+		void _cast;
+		sendObsStateSync();
+	});
+
+	// Sync Electron Desktop Pet tray state when character/tracking state changes
+	$effect(() => {
+		const petApi = studio.viewMode === 'pet' ? getPetApi() : undefined;
+		if (!petApi) return;
+		petApi.syncTrayState({
+			characterId: studio.characterId,
+			characters: studio.packs.map((p) => ({
+				id: p.id,
+				name: p.i18n.en.name,
+				rigUrl: p.rigUrl
+			})),
+			webcamActive,
+			audioActive: studio.trackingConfig.audioLipSync
+		});
 	});
 
 	// React to calibrate signal
@@ -527,6 +629,42 @@
 
 		// Connect Agent Driver bridge
 		connectAgentDriver();
+
+		// Wire Electron Desktop Pet IPC (alpha click-through hit-test, cursor look, tray actions)
+		const petApi = getPetApi();
+		if (petApi) {
+			void petApi.getMainState?.().then((st) => {
+				petLocked = Boolean(st?.clickThroughLocked);
+			});
+			petCursorUnsub = petApi.onCursorTick((tickData) => {
+				if (studio.viewMode !== 'pet') return;
+				pointerTargetX = Math.max(-1, Math.min(1, tickData.normalized.x));
+				pointerTargetY = Math.max(-1, Math.min(1, -tickData.normalized.y));
+				if (renderer && !petDragging) {
+					const opaque =
+						tickData.local.insideBounds &&
+						renderer.isOpaqueAtClientPoint(tickData.local.x, tickData.local.y);
+					const passthrough = petLocked ? !tickData.ctrlPressed : !opaque;
+					petApi.setMousePassthrough(passthrough, petLocked && tickData.ctrlPressed);
+				}
+			});
+			petActionUnsub = petApi.onMainAction((action) => {
+				if (action.type === 'select-character') {
+					studio.selectCharacter(action.characterId);
+				} else if (action.type === 'toggle-webcam') {
+					studio.setTrackingMode(studio.trackingConfig.mode === 'webcam' ? 'cursor' : 'webcam');
+				} else if (action.type === 'calibrate') {
+					studio.calibrateTick += 1;
+				} else if (action.type === 'toggle-audio') {
+					studio.trackingConfig = {
+						...studio.trackingConfig,
+						audioLipSync: !studio.trackingConfig.audioLipSync
+					};
+				} else if (action.type === 'lock-changed') {
+					petLocked = action.locked;
+				}
+			});
+		}
 
 		// Connect OSC / VMC SSE stream
 		if (typeof EventSource !== 'undefined' && !studio.isObsMode) {
@@ -580,6 +718,10 @@
 		agentEngine = null;
 		oscEventSource?.close();
 		oscEventSource = null;
+		petCursorUnsub?.();
+		petCursorUnsub = null;
+		petActionUnsub?.();
+		petActionUnsub = null;
 		if (presenceTimer !== null) clearInterval(presenceTimer);
 		renderer?.dispose();
 		renderer = null;
@@ -625,6 +767,7 @@
 	onpointerup={handlePointerUp}
 	onpointerleave={handlePointerUp}
 	onwheel={handleWheel}
+	oncontextmenu={handleContextMenu}
 	ondblclick={() => studio.resetView()}
 >
 	<!-- Multi-character stage guest actors rendered behind/beside main actor -->
@@ -633,16 +776,6 @@
 	{/each}
 
 	<canvas bind:this={canvasEl} class="relative z-10 h-full w-full block cursor-grab active:cursor-grabbing"></canvas>
-
-	<!-- Custom Worn Accessories Overlay (follows head angle) -->
-	{#each studio.wornAccessories as acc (acc.key)}
-		<img
-			src={acc.src}
-			alt={acc.name}
-			class="pointer-events-none absolute z-20 origin-center select-none"
-			style="left: {50 + acc.placement.x * 20 + (studio.liveParams.ParamAngleX / 30) * 6}%; top: {30 + acc.placement.y * 20 - (studio.liveParams.ParamAngleY / 30) * 5}%; width: {90 * acc.placement.size * studio.renderOptions.zoom}px; transform: translate(-50%, -50%) rotate({studio.liveParams.ParamAngleZ * 0.7}deg);"
-		/>
-	{/each}
 
 	<!-- Hidden video element for MediaPipe webcam capture -->
 	<video bind:this={videoEl} class="hidden" playsinline muted></video>

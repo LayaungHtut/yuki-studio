@@ -159,3 +159,21 @@ def test_workspace_sqlite_crud():
     deleted = client.delete("/api/workspace/timelines/pytest-tl-1")
     assert deleted.status_code == 200
     assert deleted.json()["deleted"] is True
+
+
+def test_psd_out_of_bounds_layers():
+    from PIL import Image
+    from yuki_backend.routers.export_pipeline import build_psd_bytes
+
+    img = Image.new("RGBA", (64, 64), (255, 0, 128, 200))
+    # Negative coords and overflowing right/bottom coords must not raise ValueError
+    psd = build_psd_bytes(
+        100,
+        100,
+        [
+            ("neg_layer", -20, -10, img),
+            ("overflow_layer", 70, 80, img),
+            ("fully_outside", 200, 200, img),
+        ],
+    )
+    assert psd[:4] == b"8BPS"

@@ -20,6 +20,7 @@
 		"lint": "prettier --check . && eslint .",
 		"format": "prettier --write .",
 		"test:unit": "vitest",
+		"test:node": "vitest --project server --run",
 		"test": "npm run test:unit -- --run",
 		"db:push": "drizzle-kit push",
 		"db:generate": "drizzle-kit generate",
@@ -61,5 +62,9 @@
 		"@mediapipe/tasks-vision": "^1.4.0",
 		"lucide-svelte": "^1.0.1",
 		"pinyin-pro": "^3.29.5"
+	},
+	"optionalDependencies": {
+		"electron": "^35.1.5",
+		"koffi": "^2.10.3"
 	}
 }

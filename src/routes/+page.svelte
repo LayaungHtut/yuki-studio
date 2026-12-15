@@ -38,13 +38,13 @@
 		const isObs = sp.get('obs') === '1' || sp.get('obs') === 'true';
 		studio.isObsMode = isObs;
 
+		const modeParam = sp.get('mode');
 		if (sp.get('card') === '1') studio.viewMode = 'holo';
 		else if (sp.get('sar') === '1') studio.viewMode = 'sar';
-		else if (sp.get('pet') === '1') studio.viewMode = 'pet';
+		else if (sp.get('pet') === '1' || modeParam === 'pet') studio.viewMode = 'pet';
 
-		const modeParam = sp.get('mode') as TrackingMode | null;
 		if (modeParam && ['cursor', 'demo', 'webcam', 'manual', 'gyro'].includes(modeParam)) {
-			studio.setTrackingMode(modeParam);
+			studio.setTrackingMode(modeParam as TrackingMode);
 		}
 
 		const charParam = sp.get('char');
@@ -76,7 +76,7 @@
 {#if studio.isObsMode || studio.viewMode === 'pet'}
 	<main class="relative h-screen w-screen overflow-hidden bg-transparent">
 		<Live2DStage />
-		{#if studio.viewMode === 'pet' && !studio.isObsMode}
+		{#if studio.viewMode === 'pet' && !studio.isObsMode && (typeof window === 'undefined' || !window.petAPI)}
 			<button
 				type="button"
 				onclick={() => (studio.viewMode = 'live2d')}
